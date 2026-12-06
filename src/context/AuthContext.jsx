@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { distributors, pharmacies, manufacturers } from "@/data/mockData";
+
+
 
 const AuthContext = createContext(null);
 const STORAGE_KEY = "medichain_auth";
@@ -14,18 +15,25 @@ export function AuthProvider({ children }) {
     else localStorage.removeItem(STORAGE_KEY);
   }, [user]);
 
-  const login = (role, email) => {
-    let entity = null;
-    if (role === "manufacturer") entity = manufacturers.find(m => m.email === email) || manufacturers[0];
-    if (role === "distributor") entity = distributors.find(d => d.email === email);
-    if (role === "pharmacy") entity = pharmacies.find(p => p.email === email);
-    if (!entity) return { ok: false, error: "Account not found" };
-    const u = { role, id: entity.id, name: entity.name, email: entity.email };
+  const login = (role, address, roleId) => {
+    // In a real app, we might fetch user details from an API/Contract
+    // For now, we'll use the address as the ID and name
+    const u = { 
+      role, 
+      id: address, 
+      address, 
+      name: `${role.charAt(0).toUpperCase() + role.slice(1)} (${address.slice(0, 6)}...)`,
+      roleId 
+    };
     setUser(u);
     return { ok: true, user: u };
   };
 
-  const logout = () => setUser(null);
+
+  const logout = () => {
+    sessionStorage.removeItem("splash_shown");
+    setUser(null);
+  };
 
   return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>;
 }

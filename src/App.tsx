@@ -10,15 +10,18 @@ import Home from "./pages/Home";
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
 
+import AdminDashboard from "./pages/admin/AdminDashboard";
+import RoleManagement from "./pages/admin/RoleManagement";
+
 import ManufacturerDashboard from "./pages/manufacturer/Dashboard";
 import DistributorRequests from "./pages/manufacturer/DistributorRequests";
 import DistributorManagement from "./pages/manufacturer/DistributorManagement";
 import PharmacyManagement from "./pages/manufacturer/PharmacyManagement";
 
-import DistributorOrders from "./pages/distributor/Orders";
 import RequestMedicine from "./pages/distributor/Request";
 import PharmacyOrders from "./pages/distributor/PharmacyOrders";
 import MyPharmacies from "./pages/distributor/MyPharmacies";
+import DistributorInventory from "./pages/distributor/Inventory";
 import { distributorNav } from "./pages/distributor/_nav";
 
 import PharmacyInventory from "./pages/pharmacy/Inventory";
@@ -45,9 +48,14 @@ const App = () => (
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/admin-login" element={<Login role="admin" />} />
             <Route path="/manufacturer-login" element={<Login role="manufacturer" />} />
             <Route path="/distributor-login" element={<Login role="distributor" />} />
             <Route path="/pharmacy-login" element={<Login role="pharmacy" />} />
+
+            {/* Contract Admin */}
+            <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><AdminDashboard /></ProtectedRoute>} />
+            <Route path="/admin/roles" element={<ProtectedRoute role="admin"><RoleManagement /></ProtectedRoute>} />
 
             {/* Manufacturer */}
             <Route path="/admin/manufacturer" element={<ProtectedRoute role="manufacturer"><ManufacturerDashboard /></ProtectedRoute>} />
@@ -56,21 +64,21 @@ const App = () => (
             <Route path="/admin/pharmacy" element={<ProtectedRoute role="manufacturer"><PharmacyManagement /></ProtectedRoute>} />
 
             {/* Distributor */}
-            <Route path="/user/distributor" element={<Navigate to="/user/distributor/orders" replace />} />
-            <Route path="/user/distributor/orders" element={<ProtectedRoute role="distributor"><DistributorOrders /></ProtectedRoute>} />
+            <Route path="/user/distributor" element={<Navigate to="/user/distributor/inventory" replace />} />
+            <Route path="/user/distributor/inventory" element={<ProtectedRoute role="distributor"><DistributorInventory /></ProtectedRoute>} />
             <Route path="/user/distributor/request" element={<ProtectedRoute role="distributor"><RequestMedicine /></ProtectedRoute>} />
             <Route path="/user/distributor/pharmacy-orders" element={<ProtectedRoute role="distributor"><PharmacyOrders /></ProtectedRoute>} />
             <Route path="/user/distributor/pharmacies" element={<ProtectedRoute role="distributor"><MyPharmacies /></ProtectedRoute>} />
-            <Route path="/user/distributor/track-order" element={<ProtectedRoute role="distributor"><TrackOrder navItems={distributorNav} accent="Distributor" /></ProtectedRoute>} />
-            <Route path="/user/distributor/verify" element={<ProtectedRoute role="distributor"><VerifyDrug navItems={distributorNav} accent="Distributor" /></ProtectedRoute>} />
 
             {/* Pharmacy */}
             <Route path="/user/pharmacy" element={<Navigate to="/user/pharmacy/inventory" replace />} />
             <Route path="/user/pharmacy/inventory" element={<ProtectedRoute role="pharmacy"><PharmacyInventory /></ProtectedRoute>} />
             <Route path="/user/pharmacy/request" element={<ProtectedRoute role="pharmacy"><PharmacyRequest /></ProtectedRoute>} />
             <Route path="/user/pharmacy/customers" element={<ProtectedRoute role="pharmacy"><Customers /></ProtectedRoute>} />
-            <Route path="/user/pharmacy/track-order" element={<ProtectedRoute role="pharmacy"><TrackOrder navItems={pharmacyNav} accent="Pharmacy" /></ProtectedRoute>} />
-            <Route path="/user/pharmacy/verify" element={<ProtectedRoute role="pharmacy"><VerifyDrug navItems={pharmacyNav} accent="Pharmacy" /></ProtectedRoute>} />
+
+            {/* Public Verification */}
+            <Route path="/verify" element={<VerifyDrug />} />
+            <Route path="/verify/:batchId" element={<VerifyDrug />} />
 
             <Route path="*" element={<NotFound />} />
           </Routes>

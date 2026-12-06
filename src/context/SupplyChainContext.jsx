@@ -1,50 +1,217 @@
-import { createContext, useContext, useState, useCallback, useMemo } from "react";
-import { seed } from "@/data/mockData";
+import { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { ethers } from "ethers";
+import CONTRACT_ABI from "@/utils/contractABI.json";
+import { applyCustomerPurchase } from "@/utils/customerPurchase";
+import { useAuth } from "@/context/AuthContext";
+import toast from "react-hot-toast";
 
 const SupplyChainContext = createContext(null);
-
-const newId = (prefix) => `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 999)}`;
-const nowIso = () => new Date().toISOString();
-
-// Simple mock hash
-const hashStr = (s) => {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h << 5) - h + s.charCodeAt(i) | 0;
-  return "0x" + Math.abs(h).toString(16).padStart(8, "0");
-};
+const CONTRACT_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS;
 
 export function SupplyChainProvider({ children }) {
-  const [drugs, setDrugs] = useState(seed.drugs);
-  const [manufacturers] = useState(seed.manufacturers);
-  const [distributors, setDistributors] = useState(seed.distributors);
-  const [pharmacies, setPharmacies] = useState(seed.pharmacies);
-  const [manufacturerBatches, setManufacturerBatches] = useState(seed.manufacturerBatches);
-  const [distributorInventories, setDistributorInventories] = useState(seed.distributorInventories);
-  const [pharmacyInventories, setPharmacyInventories] = useState(seed.pharmacyInventories);
-  const [customers, setCustomers] = useState(seed.customers);
-  const [orders, setOrders] = useState(seed.orders);
-  const [blockchain, setBlockchain] = useState(seed.blockchain);
+  const { logout } = useAuth();
+  const connectRequestIdRef = useRef(0);
+  const backendTokenRef = useRef({ address: null, token: null });
+  const [account, setAccount] = useState(null);
+  const [role, setRole] = useState(null); // 0: None, 1: Manufacturer, 2: Distributor, 3: Pharmacy
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminAddress, setAdminAddress] = useState(null);
+  const [provider, setProvider] = useState(null);
+  const [contract, setContract] = useState(null);
 
-  const appendBlockchain = useCallback((event, payload) => {
-    setBlockchain(prev => {
-      const prevHash = prev.length ? prev[prev.length - 1].hash : "0x000000";
-      const ts = nowIso();
-      const hash = hashStr(event + JSON.stringify(payload) + ts + prevHash);
-      return [...prev, { hash, event, payload, timestamp: ts, prevHash }];
-    });
-  }, []);
+  const [drugs, setDrugs] = useState([]);
+  const [manufacturers] = useState([]);
+
+  const [distributors, setDistributors] = useState(() => {
+    const saved = localStorage.getItem('distributors');
+    return saved ? JSON.parse(saved) : [];
+  });
+  
+  const [pharmacies, setPharmacies] = useState(() => {
+    const saved = localStorage.getItem('pharmacies');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('distributors', JSON.stringify(distributors));
+  }, [distributors]);
+
+  useEffect(() => {
+    localStorage.setItem('pharmacies', JSON.stringify(pharmacies));
+  }, [pharmacies]);
+
+  const [customers, setCustomers] = useState(() => {
+    const saved = localStorage.getItem('customers');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('customers', JSON.stringify(customers));
+  }, [customers]);
+
+  const [manufacturerBatches, setManufacturerBatches] = useState([]);
+  const [distributorInventories, setDistributorInventories] = useState({});
+  const [pharmacyInventories, setPharmacyInventories] = useState({});
+  const [orders, setOrders] = useState(() => {
+    const saved = localStorage.getItem('orders');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  useEffect(() => {
+    localStorage.setItem('orders', JSON.stringify(orders));
+  }, [orders]);
+
+  const [blockchain, setBlockchain] = useState([]);
+
+
+  const connectWallet = useCallback(async (isAuto = false) => {
+    if (!window.ethereum) return alert("MetaMask not found");
+    const reqId = ++connectRequestIdRef.current;
+    const isStale = () => reqId !== connectRequestIdRef.current;
+
+    try {
+      const expectedChainIdRaw = import.meta.env.VITE_NETWORK_ID;
+      if (!expectedChainIdRaw || !/^\d+$/.test(String(expectedChainIdRaw))) {
+        if (!isStale()) toast.error("Network configuration error: VITE_NETWORK_ID is missing or invalid.");
+        return null;
+      }
+      const expectedChainId = BigInt(expectedChainIdRaw);
+
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const accounts = await provider.send(isAuto ? "eth_accounts" : "eth_requestAccounts", []);
+      if (isStale()) return null;
+
+      if (!accounts || accounts.length === 0) {
+        setAccount(null);
+        setRole(null);
+        setIsAdmin(false);
+        setAdminAddress(null);
+        setProvider(null);
+        setContract(null);
+        logout();
+        return null;
+      }
+
+      const network = await provider.getNetwork();
+      if (isStale()) return null;
+
+      if (network.chainId !== expectedChainId) {
+        toast.error(`Wrong Network! MetaMask is on Chain ID ${network.chainId}, expected ${expectedChainId}.`);
+        setAccount(null);
+        setRole(null);
+        setIsAdmin(false);
+        setAdminAddress(null);
+        setProvider(null);
+        setContract(null);
+        logout();
+        return null;
+      }
+
+      const signer = await provider.getSigner();
+      if (isStale()) return null;
+      
+      // Verify contract deployment
+      const code = await provider.getCode(CONTRACT_ADDRESS);
+      if (isStale()) return null;
+
+      if (code === "0x" || code === "0x0") {
+        toast.error("Smart contract not found at the configured address. Please redeploy.");
+        console.error("Contract not found at:", CONTRACT_ADDRESS);
+        return null;
+      }
+
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+      const userRole = await contract.getRole(accounts[0]);
+      if (isStale()) return null;
+
+      let contractAdmin = null;
+      try {
+        contractAdmin = await contract.admin();
+      } catch {
+        contractAdmin = null;
+      }
+      if (isStale()) return null;
+
+      // Revalidate selected account and chain immediately before committing
+      const latestAccounts = await window.ethereum.request({ method: "eth_accounts" });
+      if (isStale()) return null;
+      if (!latestAccounts || latestAccounts.length === 0 || latestAccounts[0].toLowerCase() !== accounts[0].toLowerCase()) {
+        return null;
+      }
+      const latestNetwork = await provider.getNetwork();
+      if (isStale() || latestNetwork.chainId !== expectedChainId) {
+        return null;
+      }
+
+      const adminMatch = Boolean(contractAdmin && contractAdmin.toLowerCase() === accounts[0].toLowerCase());
+      setAccount(accounts[0]);
+      setProvider(provider);
+      setContract(contract);
+      setRole(Number(userRole));
+      setIsAdmin(adminMatch);
+      setAdminAddress(contractAdmin);
+      
+      return { account: accounts[0], role: Number(userRole), isAdmin: adminMatch, adminAddress: contractAdmin };
+    } catch (err) {
+      if (!isStale()) console.error(err);
+      return null;
+    }
+  }, [logout]);
+
+  useEffect(() => {
+    let mounted = true;
+    const checkConnection = async () => {
+      if (window.ethereum) {
+        const accounts = await window.ethereum.request({ method: "eth_accounts" });
+        if (mounted && accounts.length > 0) connectWallet(true);
+      }
+    };
+    checkConnection();
+
+    if (!window.ethereum) return;
+
+    const handleAccountsChanged = (accounts) => {
+      connectRequestIdRef.current += 1;
+      logout();
+      if (accounts && accounts.length > 0) {
+        connectWallet(true);
+      } else {
+        setAccount(null);
+        setRole(null);
+        setIsAdmin(false);
+        setAdminAddress(null);
+        setProvider(null);
+        setContract(null);
+      }
+    };
+
+    const handleChainChanged = () => {
+      connectRequestIdRef.current += 1;
+      logout();
+      connectWallet(true);
+    };
+
+    window.ethereum.on("accountsChanged", handleAccountsChanged);
+    window.ethereum.on("chainChanged", handleChainChanged);
+
+    return () => {
+      mounted = false;
+      connectRequestIdRef.current += 1;
+      window.ethereum.removeListener("accountsChanged", handleAccountsChanged);
+      window.ethereum.removeListener("chainChanged", handleChainChanged);
+    };
+  }, [connectWallet, logout]);
 
   // Helpers ---------------------------------------------------------------
-  const getDrug = (id) => drugs.find(d => d.id === id);
-  const getDistributor = (id) => distributors.find(d => d.id === id);
-  const getPharmacy = (id) => pharmacies.find(p => p.id === id);
-  const getCustomer = (id) => customers.find(c => c.id === id);
+  const getDrug = (id) => drugs.find(d => d.id === id) || { name: id };
+  const getDistributor = (id) => distributors.find(d => d.id === id || d.walletAddress === id);
+  const getPharmacy = (id) => pharmacies.find(p => p.id === id || p.walletAddress === id);
+  const getCustomer = (id) => customers.find(c => c.id === id || c.walletAddress === id);
   const getOrder = (id) => orders.find(o => o.id === id);
 
-  // FEFO selection of batches for a drug
   const fefoAllocate = (batches, drugId, qty) => {
     const eligible = batches
-      .filter(b => b.drugId === drugId && b.quantity > 0)
+      .filter(b => (b.drugId === drugId || b.drugName === drugId) && b.quantity > 0)
       .sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
     const allocation = [];
     let remaining = qty;
@@ -57,318 +224,858 @@ export function SupplyChainProvider({ children }) {
     return { allocation, shortfall: remaining };
   };
 
-  // ---- Manufacturer actions ----
-  const registerBatch = (batch) => {
-    const newBatch = { ...batch, manufacturedAt: nowIso() };
-    setManufacturerBatches(prev => [...prev, newBatch]);
-    appendBlockchain("BATCH_REGISTERED", newBatch);
-    return newBatch;
+  const verifyDrug = (id) => {
+    const batch = allBatches.find(b => b.batchId === id);
+    if (!batch) return { authentic: false };
+
+    // Find if it was transferred to any distributors (Shipments where status is Delivered)
+    const distTransfers = shipments.filter(s => (s.batchId === id || s.sourceBatchId === id) && s.status === 2 && s.to?.toLowerCase() !== account?.toLowerCase());
+    
+    // Find if it's in a pharmacy (Shipments where status is Delivered and to is a pharmacy)
+    const pharmTransfers = shipments.filter(s => (s.batchId === id || s.sourceBatchId === id) && s.status === 2);
+
+    // Find sales
+    const drugSales = orders.filter(s => s.batchId === id);
+    
+    return { 
+      authentic: true, 
+      manufacturerBatch: batch, 
+      inDistInv: distTransfers,
+      inPharmInv: pharmTransfers,
+      sales: drugSales
+    };
   };
 
-  const approveDistributorOrder = (orderId) => {
-    setOrders(prev => prev.map(o => o.id === orderId ? {
-      ...o,
-      status: "Approved",
-      timeline: [...o.timeline, { event: "Order approved", timestamp: nowIso(), by: manufacturers[0].name }],
-    } : o));
-    appendBlockchain("ORDER_APPROVED", { orderId });
-  };
+  const [allBatches, setAllBatches] = useState([]);
+  const [distributorRequests, setDistributorRequests] = useState([]);  // my own requests (as distributor)
+  const [pharmacyRequests, setPharmacyRequests] = useState([]);         // my own requests (as pharmacy)
+  const [allDistributorRequests, setAllDistributorRequests] = useState([]); // all dist requests (for manufacturer)
+  const [allPharmacyRequests, setAllPharmacyRequests] = useState([]);        // all pharm requests (for distributor)
+  const [shipments, setShipments] = useState([]);                            // all shipments relevant to current role
 
-  const rejectDistributorOrder = (orderId, reason) => {
-    setOrders(prev => prev.map(o => o.id === orderId ? {
-      ...o,
-      status: "Rejected",
-      timeline: [...o.timeline, { event: `Order rejected${reason ? `: ${reason}` : ""}`, timestamp: nowIso(), by: manufacturers[0].name }],
-    } : o));
-    appendBlockchain("ORDER_REJECTED", { orderId, reason });
-  };
+  const fetchInventory = useCallback(async () => {
+    if (!contract || !account) return;
+    try {
+      const batchIds = await contract.getAllBatchIds();
 
-  const shipDistributorOrder = (orderId) => {
-    const order = orders.find(o => o.id === orderId);
-    if (!order) return { ok: false, error: "Order not found" };
-    const { allocation, shortfall } = fefoAllocate(manufacturerBatches, order.drugId, order.quantity);
-    if (shortfall > 0) return { ok: false, error: `Insufficient stock. Short by ${shortfall} units.` };
-
-    // Reduce manufacturer batch quantities
-    setManufacturerBatches(prev => {
-      const map = new Map(prev.map(b => [b.batchId, { ...b }]));
-      for (const a of allocation) {
-        const b = map.get(a.batchId);
-        if (b) b.quantity -= a.qty;
+      // Load ALL batches so any role can see available drugs
+      const all = [];
+      for (const id of batchIds) {
+        const details = await contract.batches(id);
+        all.push({
+          batchId: id,
+          drugName: details.drugName,
+          quantity: Number(details.remainingQuantity),
+          totalQuantity: Number(details.totalQuantity),
+          expiry: details.expiryDate,
+          mfgDate: details.mfgDate,
+          ipfsHash: details.ipfsHash,
+          manufacturer: details.manufacturer,
+          isActive: details.isActive,
+          createdAt: Number(details.createdAt)
+        });
       }
-      return Array.from(map.values());
-    });
+      setAllBatches(all);
 
-    setOrders(prev => prev.map(o => o.id === orderId ? {
-      ...o,
-      status: "Shipped",
-      shippedBatches: allocation,
-      timeline: [...o.timeline, { event: "Shipped to distributor", timestamp: nowIso(), by: manufacturers[0].name, batchAllocation: allocation }],
-    } : o));
-    appendBlockchain("ORDER_SHIPPED", { orderId, batches: allocation.map(a => a.batchId) });
-    return { ok: true, allocation };
-  };
+      // Extract unique drugs from the batches to populate catalogs/dropdowns
+      const uniqueDrugNames = [...new Set(all.map(b => b.drugName))];
+      setDrugs(uniqueDrugNames.map(name => ({ id: name, name })));
 
-  const markOrderReceivedByDistributor = (orderId) => {
-    const order = orders.find(o => o.id === orderId);
-    if (!order || !order.shippedBatches) {
-      // Use timeline batchAllocation if shippedBatches not set
-      const allocation = order?.timeline?.find(e => e.batchAllocation)?.batchAllocation || [];
-      addToDistributorInventory(order.from, order.drugId, allocation, orderId);
-    } else {
-      addToDistributorInventory(order.from, order.drugId, order.shippedBatches, orderId);
+      // Manufacturer-specific: my batches + ALL distributor requests
+      if (role === 1) {
+        const mBatches = all.filter(
+          b => b.manufacturer.toLowerCase() === account.toLowerCase()
+        );
+        setManufacturerBatches(mBatches);
+
+        // Fetch all distributor requests
+        try {
+          const distReqCount = await contract.distributorRequestCounter();
+          const allDistReqs = [];
+          for (let rid = 1; rid <= Number(distReqCount); rid++) {
+            const r = await contract.distributorRequests(rid);
+            allDistReqs.push({
+              requestId: Number(r.requestId),
+              requester: r.requester,
+              drugName: r.drugName,
+              quantity: Number(r.quantity),
+              preferredBatchId: r.preferredBatchId,
+              status: Number(r.status), // 0=Pending,1=Approved,2=Rejected,3=Shipped
+              timestamp: Number(r.timestamp)
+            });
+          }
+          setAllDistributorRequests(allDistReqs);
+        } catch (e) { console.error("All dist reqs:", e); }
+      }
+
+      // Distributor-specific: my inventory + my requests + incoming shipments + all pharmacy requests
+      if (role === 2) {
+        const newDistInv = {};
+        for (const id of batchIds) {
+          const qty = await contract.distributorInventory(account, id);
+          if (qty > 0n) {
+            const details = all.find(b => b.batchId === id);
+            if (!newDistInv[account]) newDistInv[account] = [];
+            newDistInv[account].push({
+              batchId: id,
+              drugName: details?.drugName || id,
+              quantity: Number(qty),
+              expiry: details?.expiry,
+              ipfsHash: details?.ipfsHash,
+              manufacturer: details?.manufacturer
+            });
+          }
+        }
+        setDistributorInventories(newDistInv);
+
+        // My requests to manufacturer
+        try {
+          const distReqCount = await contract.distributorRequestCounter();
+          const myReqs = [];
+          for (let rid = 1; rid <= Number(distReqCount); rid++) {
+            const r = await contract.distributorRequests(rid);
+            if (r.requester.toLowerCase() === account.toLowerCase()) {
+              myReqs.push({
+                requestId: Number(r.requestId),
+                drugName: r.drugName,
+                quantity: Number(r.quantity),
+                preferredBatchId: r.preferredBatchId,
+                status: Number(r.status),
+                timestamp: Number(r.timestamp)
+              });
+            }
+          }
+          setDistributorRequests(myReqs);
+        } catch (e) { console.error("Dist requests:", e); }
+
+        // All pharmacy requests (distributor needs to fulfill them)
+        try {
+          const pharmReqCount = await contract.pharmacyRequestCounter();
+          const allPhReqs = [];
+          for (let rid = 1; rid <= Number(pharmReqCount); rid++) {
+            const r = await contract.pharmacyRequests(rid);
+            allPhReqs.push({
+              requestId: Number(r.requestId),
+              requester: r.requester,
+              drugName: r.drugName,
+              quantity: Number(r.quantity),
+              status: Number(r.status),
+              timestamp: Number(r.timestamp)
+            });
+          }
+          setAllPharmacyRequests(allPhReqs);
+        } catch (e) { console.error("All pharm reqs:", e); }
+
+        // Incoming shipments addressed to this distributor
+        try {
+          const shipCount = await contract.shipmentCounter();
+          const incoming = [];
+          for (let sid = 1; sid <= Number(shipCount); sid++) {
+            const s = await contract.shipments(sid);
+            if (s.to.toLowerCase() === account.toLowerCase()) {
+              incoming.push({
+                shipmentId: Number(s.shipmentId),
+                shipmentRef: s.shipmentRef,
+                batchId: s.sourceBatchId,
+                drugName: s.drugName,
+                quantity: Number(s.quantity),
+                from: s.from,
+                to: s.to,
+                status: Number(s.status), // 0=Created,1=InTransit,2=Delivered
+                location: s.currentLocation,
+                timestamp: Number(s.timestamp)
+              });
+            }
+          }
+          setShipments(incoming);
+        } catch (e) { console.error("Shipments:", e); }
+      }
+
+      // Pharmacy-specific: my inventory + my requests + incoming shipments
+      if (role === 3) {
+        const newPhInv = {};
+        for (const id of batchIds) {
+          const qty = await contract.pharmacyInventory(account, id);
+          if (qty > 0n) {
+            const details = all.find(b => b.batchId === id);
+            if (!newPhInv[account]) newPhInv[account] = [];
+            newPhInv[account].push({
+              batchId: id,
+              drugName: details?.drugName || id,
+              quantity: Number(qty),
+              expiry: details?.expiry,
+              ipfsHash: details?.ipfsHash
+            });
+          }
+        }
+        setPharmacyInventories(newPhInv);
+
+        try {
+          const pharmReqCount = await contract.pharmacyRequestCounter();
+          const myReqs = [];
+          for (let rid = 1; rid <= Number(pharmReqCount); rid++) {
+            const r = await contract.pharmacyRequests(rid);
+            if (r.requester.toLowerCase() === account.toLowerCase()) {
+              myReqs.push({
+                requestId: Number(r.requestId),
+                drugName: r.drugName,
+                quantity: Number(r.quantity),
+                status: Number(r.status),
+                timestamp: Number(r.timestamp)
+              });
+            }
+          }
+          setPharmacyRequests(myReqs);
+        } catch (e) { console.error("Pharm requests:", e); }
+
+        // Incoming shipments addressed to this pharmacy
+        try {
+          const shipCount = await contract.shipmentCounter();
+          const incoming = [];
+          for (let sid = 1; sid <= Number(shipCount); sid++) {
+            const s = await contract.shipments(sid);
+            if (s.to.toLowerCase() === account.toLowerCase()) {
+              incoming.push({
+                shipmentId: Number(s.shipmentId),
+                shipmentRef: s.shipmentRef,
+                batchId: s.sourceBatchId,
+                drugName: s.drugName,
+                quantity: Number(s.quantity),
+                from: s.from,
+                status: Number(s.status),
+                location: s.currentLocation,
+                timestamp: Number(s.timestamp)
+              });
+            }
+          }
+          setShipments(incoming);
+        } catch (e) { console.error("Pharm shipments:", e); }
+      }
+
+    } catch (err) {
+      console.error("Error fetching inventory:", err);
     }
-    setOrders(prev => prev.map(o => o.id === orderId ? {
-      ...o,
-      status: "Received",
-      timeline: [...o.timeline, { event: "Received by distributor", timestamp: nowIso(), by: getDistributor(o.from)?.name }],
-    } : o));
-    appendBlockchain("ORDER_RECEIVED", { orderId, by: order.from });
-  };
+  }, [contract, account, role]);
 
-  const addToDistributorInventory = (distributorId, drugId, allocation, sourceOrderId) => {
-    setDistributorInventories(prev => {
-      const arr = [...(prev[distributorId] || [])];
-      const drug = getDrug(drugId);
-      for (const a of allocation) {
-        const existing = arr.find(b => b.batchId === a.batchId);
-        if (existing) existing.quantity += a.qty;
-        else arr.push({ batchId: a.batchId, drugId, quantity: a.qty, expiry: a.expiry, efficiency: drug?.efficiency || "normal", sourceOrderId });
-      }
-      return { ...prev, [distributorId]: arr };
-    });
-  };
+  useEffect(() => {
+    if (contract && account) fetchInventory();
+  }, [contract, account, fetchInventory]);
 
-  // ---- Distributor actions ----
-  const createDistributorOrder = (distributorId, drugId, quantity) => {
-    const id = newId("DO");
-    const order = {
-      id, type: "distributor-to-manufacturer",
-      from: distributorId, to: "m1",
-      drugId, quantity, status: "Pending",
-      timeline: [{ event: "Order created", timestamp: nowIso(), by: getDistributor(distributorId)?.name }],
-      createdAt: nowIso(),
-    };
-    setOrders(prev => [order, ...prev]);
-    appendBlockchain("ORDER_CREATED", { orderId: id, from: distributorId, to: "m1" });
-    return order;
-  };
-
-  const shipPharmacyOrder = (pharmacyOrderId) => {
-    const pOrder = orders.find(o => o.id === pharmacyOrderId);
-    if (!pOrder) return { ok: false, error: "Order not found" };
-    const distInv = distributorInventories[pOrder.to] || [];
-    const { allocation, shortfall } = fefoAllocate(distInv, pOrder.drugId, pOrder.quantity);
-    if (shortfall > 0) return { ok: false, error: `Insufficient distributor stock. Short by ${shortfall} units.` };
-
-    // Reduce distributor inventory
-    setDistributorInventories(prev => {
-      const arr = (prev[pOrder.to] || []).map(b => ({ ...b }));
-      for (const a of allocation) {
-        const b = arr.find(x => x.batchId === a.batchId);
-        if (b) b.quantity -= a.qty;
-      }
-      return { ...prev, [pOrder.to]: arr.filter(b => b.quantity > 0) };
-    });
-
-    // Create distributor->pharmacy order
-    const doId = newId("DO");
-    const dpOrder = {
-      id: doId, type: "distributor-to-pharmacy",
-      from: pOrder.to, to: pOrder.from,
-      drugId: pOrder.drugId, quantity: pOrder.quantity, status: "Shipped",
-      shippedBatches: allocation,
-      linkedPharmacyOrderId: pharmacyOrderId,
-      timeline: [{ event: "Shipped to pharmacy", timestamp: nowIso(), by: getDistributor(pOrder.to)?.name, batchAllocation: allocation }],
-      createdAt: nowIso(),
-    };
-
-    setOrders(prev => [
-      dpOrder,
-      ...prev.map(o => o.id === pharmacyOrderId ? {
-        ...o,
-        status: "Shipped",
-        linkedDistributorOrderId: doId,
-        timeline: [...o.timeline, { event: "Shipped from distributor", timestamp: nowIso(), by: getDistributor(pOrder.to)?.name }],
-      } : o),
-    ]);
-    appendBlockchain("ORDER_SHIPPED", { orderId: doId, linked: pharmacyOrderId, batches: allocation.map(a => a.batchId) });
-    return { ok: true, doId, allocation };
-  };
-
-  const requestFromManufacturerForPharmacyOrder = (pharmacyOrderId) => {
-    const pOrder = orders.find(o => o.id === pharmacyOrderId);
-    if (!pOrder) return null;
-    const distOrder = createDistributorOrder(pOrder.to, pOrder.drugId, pOrder.quantity);
-    setOrders(prev => prev.map(o => o.id === pharmacyOrderId ? {
-      ...o,
-      status: "Waiting for stock",
-      timeline: [...o.timeline, { event: `Stock requested from manufacturer (${distOrder.id})`, timestamp: nowIso(), by: getDistributor(pOrder.to)?.name }],
-    } : o));
-    return distOrder;
-  };
-
-  // ---- Pharmacy actions ----
-  const createPharmacyOrder = (pharmacyId, drugId, quantity, prescriptionData = null) => {
-    const ph = getPharmacy(pharmacyId);
-    if (!ph) return null;
-    const id = newId("PO");
-    const order = {
-      id, type: "pharmacy-to-distributor",
-      from: pharmacyId, to: ph.distributorId,
-      drugId, quantity, status: "Pending",
-      prescriptionData,
-      timeline: [{ event: "Order created", timestamp: nowIso(), by: ph.name }],
-      createdAt: nowIso(),
-    };
-    setOrders(prev => [order, ...prev]);
-    appendBlockchain("ORDER_CREATED", { orderId: id, from: pharmacyId, to: ph.distributorId });
-    return order;
-  };
-
-  const markOrderReceivedByPharmacy = (pharmacyOrderId) => {
-    const pOrder = orders.find(o => o.id === pharmacyOrderId);
-    if (!pOrder) return;
-    // Find linked distributor->pharmacy order with batches
-    const linked = pOrder.linkedDistributorOrderId
-      ? orders.find(o => o.id === pOrder.linkedDistributorOrderId)
-      : null;
-    const allocation = linked?.shippedBatches || [];
-    addToPharmacyInventory(pOrder.from, pOrder.drugId, allocation, pharmacyOrderId);
-
-    setOrders(prev => prev.map(o => {
-      if (o.id === pharmacyOrderId) return {
-        ...o, status: "Received",
-        timeline: [...o.timeline, { event: "Received by pharmacy", timestamp: nowIso(), by: getPharmacy(o.from)?.name }],
-      };
-      if (linked && o.id === linked.id) return {
-        ...o, status: "Received",
-        timeline: [...o.timeline, { event: "Received by pharmacy", timestamp: nowIso(), by: getPharmacy(pOrder.from)?.name }],
-      };
-      return o;
-    }));
-    appendBlockchain("ORDER_RECEIVED", { orderId: pharmacyOrderId, by: pOrder.from });
-  };
-
-  const addToPharmacyInventory = (pharmacyId, drugId, allocation, sourceOrderId) => {
-    setPharmacyInventories(prev => {
-      const arr = [...(prev[pharmacyId] || [])];
-      const drug = getDrug(drugId);
-      for (const a of allocation) {
-        const existing = arr.find(b => b.batchId === a.batchId);
-        if (existing) existing.quantity += a.qty;
-        else arr.push({ batchId: a.batchId, drugId, quantity: a.qty, expiry: a.expiry, efficiency: drug?.efficiency || "normal", sourceOrderId });
-      }
-      return { ...prev, [pharmacyId]: arr };
-    });
-  };
-
-  const sellToCustomer = ({ pharmacyId, batchId, quantity, customerId, prescriptionData }) => {
-    const inv = pharmacyInventories[pharmacyId] || [];
-    const batch = inv.find(b => b.batchId === batchId);
-    if (!batch || batch.quantity < quantity) return { ok: false, error: "Insufficient stock" };
-
-    setPharmacyInventories(prev => {
-      const arr = (prev[pharmacyId] || []).map(b => b.batchId === batchId ? { ...b, quantity: b.quantity - quantity } : b);
-      return { ...prev, [pharmacyId]: arr.filter(b => b.quantity > 0) };
-    });
-
-    const sale = {
-      saleId: newId("SALE"),
-      drugId: batch.drugId,
-      batchId, quantity,
-      date: nowIso(),
-      pharmacyId,
-      prescriptionData: prescriptionData || null,
-      sourceOrderId: batch.sourceOrderId,
-    };
-    setCustomers(prev => prev.map(c => c.id === customerId ? { ...c, purchaseHistory: [...c.purchaseHistory, sale] } : c));
-
-    // Append final timeline event to source pharmacy order
-    if (batch.sourceOrderId) {
-      setOrders(prev => prev.map(o => o.id === batch.sourceOrderId ? {
-        ...o,
-        timeline: [...o.timeline, { event: `Sold to customer (${quantity} units)`, timestamp: nowIso(), by: getPharmacy(pharmacyId)?.name, customerId }],
-      } : o));
+  // ---- Actions ----
+  const registerBatch = useCallback(async (data) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.registerBatch(data.drugName, BigInt(data.quantity), data.mfgDate, data.expiryDate, data.ipfsHash);
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
     }
-    appendBlockchain("DRUG_SOLD", { batchId, quantity, customerId, pharmacyId });
-    return { ok: true, sale };
-  };
+  }, [contract, fetchInventory]);
 
-  // ---- Distributor management (manufacturer side) ----
-  const upsertDistributor = (dist) => {
+  const approveAndShipDistributorOrder = useCallback(async (requestId, batchId, quantity, location) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      // Step 1: Approve (No batchId needed anymore)
+      const tx1 = await contract.approveDistributorRequest(BigInt(requestId));
+      await tx1.wait();
+      // Step 2: Ship
+      const tx2 = await contract.shipToDistributor(BigInt(requestId), batchId, BigInt(quantity), location);
+      await tx2.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.shortMessage || err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const approveOnlyDistributorOrder = useCallback(async (requestId) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.approveDistributorRequest(BigInt(requestId));
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.shortMessage || err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const shipDistributorOrder = useCallback(async (orderId, batchId, quantity, location) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.shipToDistributor(BigInt(orderId), batchId, BigInt(quantity), location);
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const markOrderReceivedByDistributor = useCallback(async (shipmentId, location) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.receiveShipment(BigInt(shipmentId), location);
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const revokeRoleOnChain = useCallback(async (address) => {
+    if (!isAdmin) {
+      return { ok: false, error: "Only the verified Contract Admin can revoke roles." };
+    }
+    if (!contract) {
+      toast.error("Smart contract not loaded. Try refreshing.");
+      return { ok: false, error: "Contract not loaded" };
+    }
+    try {
+      const network = await provider.getNetwork();
+      const expectedChainId = BigInt(import.meta.env.VITE_NETWORK_ID || "1337");
+      if (network.chainId !== expectedChainId) {
+        const msg = `Wrong Network! Your MetaMask is on Chain ID ${network.chainId}, but the app expects ${expectedChainId}.`;
+        toast.error(msg);
+        return { ok: false, error: msg };
+      }
+      const tx = await contract.revokeRole(address, { gasLimit: 200000 });
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        return { ok: false, error: "Transaction failed on-chain." };
+      }
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      let msg = err.reason || err.shortMessage || err.message || "Transaction failed.";
+      if (err.code === 4001 || msg.toLowerCase().includes("rejected")) {
+        msg = "Transaction was rejected in MetaMask.";
+      }
+      return { ok: false, error: msg };
+    }
+  }, [contract, provider, isAdmin]);
+
+  const getRoleForAddress = useCallback(async (address) => {
+    if (!contract) return null;
+    const r = await contract.getRole(address);
+    return Number(r);
+  }, [contract]);
+
+  const registerParticipantOnChain = useCallback(async (address, expectedRoleId, methodName) => {
+    if (!account || !contract || !provider) {
+      return { ok: false, error: "Wallet or smart contract is not connected." };
+    }
+    if (role !== 1) {
+      return { ok: false, error: "Only a registered Manufacturer can perform this action." };
+    }
+    const trimmed = typeof address === "string" ? address.trim() : "";
+    if (!ethers.isAddress(trimmed) || trimmed === ethers.ZeroAddress) {
+      return { ok: false, error: "Invalid or zero wallet address." };
+    }
+    if (trimmed.toLowerCase() === account.toLowerCase()) {
+      return { ok: false, error: "Self-registration is not allowed." };
+    }
+    try {
+      const network = await provider.getNetwork();
+      const expectedChainId = BigInt(import.meta.env.VITE_NETWORK_ID || "1337");
+      if (network.chainId !== expectedChainId) {
+        return { ok: false, error: `Wrong Network! Expected Chain ID ${expectedChainId}, got ${network.chainId}.` };
+      }
+
+      const existingRole = Number(await contract.getRole(trimmed));
+      if (existingRole !== 0) {
+        return { ok: false, error: "This wallet already has an on-chain role assigned." };
+      }
+
+      const tx = await contract[methodName](trimmed, { gasLimit: 200000 });
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        return { ok: false, error: "Transaction failed on-chain." };
+      }
+
+      const onChainRole = Number(await contract.getRole(trimmed));
+      const registrar = await contract.registeredBy(trimmed);
+      if (onChainRole !== expectedRoleId) {
+        return { ok: false, error: "On-chain role verification failed." };
+      }
+      if (!registrar || registrar.toLowerCase() !== account.toLowerCase()) {
+        return { ok: false, error: "On-chain registeredBy verification failed." };
+      }
+      return { ok: true, role: onChainRole, registeredBy: registrar };
+    } catch (err) {
+      let msg = err.reason || err.shortMessage || err.message || "Transaction failed.";
+      if (err.code === 4001 || msg.toLowerCase().includes("rejected")) {
+        msg = "Transaction was rejected in MetaMask.";
+      }
+      return { ok: false, error: msg };
+    }
+  }, [account, contract, provider, role]);
+
+  const registerDistributorOnChain = useCallback(
+    (address) => registerParticipantOnChain(address, 2, "registerDistributor"),
+    [registerParticipantOnChain]
+  );
+
+  const registerPharmacyOnChain = useCallback(
+    (address) => registerParticipantOnChain(address, 3, "registerPharmacy"),
+    [registerParticipantOnChain]
+  );
+
+  const revokeParticipantRoleOnChain = useCallback(async (address) => {
+    if (!account || !contract || !provider) {
+      return { ok: false, error: "Wallet or smart contract is not connected." };
+    }
+    if (role !== 1) {
+      return { ok: false, error: "Only a registered Manufacturer can revoke participant roles." };
+    }
+    const trimmed = typeof address === "string" ? address.trim() : "";
+    if (!ethers.isAddress(trimmed) || trimmed === ethers.ZeroAddress) {
+      return { ok: false, error: "Invalid or zero wallet address." };
+    }
+    try {
+      const tx = await contract.revokeParticipantRole(trimmed, { gasLimit: 200000 });
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        return { ok: false, error: "Transaction failed on-chain." };
+      }
+      const onChainRole = Number(await contract.getRole(trimmed));
+      const registrar = await contract.registeredBy(trimmed);
+      if (onChainRole !== 0 || registrar !== ethers.ZeroAddress) {
+        return { ok: false, error: "On-chain revocation verification failed." };
+      }
+      return { ok: true };
+    } catch (err) {
+      let msg = err.reason || err.shortMessage || err.message || "Transaction failed.";
+      if (err.code === 4001 || msg.toLowerCase().includes("rejected")) {
+        msg = "Transaction was rejected in MetaMask.";
+      }
+      return { ok: false, error: msg };
+    }
+  }, [account, contract, provider, role]);
+
+  const assignRoleOnChain = useCallback(async (address, roleId) => {
+    if (!isAdmin) {
+      return { ok: false, error: "Only the verified Contract Admin can assign roles." };
+    }
+    if (!contract) {
+      toast.error("Smart contract not loaded. Try refreshing.");
+      return { ok: false, error: "Contract not loaded" };
+    }
+    try {
+      // Network validation
+      const network = await provider.getNetwork();
+      console.log("Current Network Chain ID:", network.chainId.toString());
+      
+      const expectedChainId = BigInt(import.meta.env.VITE_NETWORK_ID || "1337");
+      if (network.chainId !== expectedChainId) {
+        const msg = `Wrong Network! Your MetaMask is on Chain ID ${network.chainId}, but the app expects ${expectedChainId}. Please switch networks in MetaMask.`;
+        toast.error(msg);
+        return { ok: false, error: msg };
+      }
+
+      console.log(`Requesting MetaMask to assign role ${roleId} to ${address}...`);
+      toast.loading("Please approve the transaction in MetaMask", { id: "tx" });
+      
+      // We add a gasLimit to prevent estimation hangs which can happen with Ganache resets
+      const tx = await contract.setRole(address, roleId, { gasLimit: 200000 });
+      
+      toast.loading("Transaction sent! Waiting for confirmation...", { id: "tx" });
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        toast.error("Transaction failed on-chain.", { id: "tx" });
+        return { ok: false, error: "Transaction failed on-chain." };
+      }
+      toast.success("Blockchain registration successful!", { id: "tx" });
+      return { ok: true };
+    } catch (err) {
+      console.error("Role assignment failed:", err);
+      let msg = err.message;
+      if (msg.includes("rejected")) msg = "Transaction was rejected in MetaMask.";
+      if (msg.includes("nonce")) msg = "MetaMask Nonce error! Please go to Settings > Advanced > Clear activity tab data.";
+      if (msg.includes("Not Admin")) msg = "Only the Contract Admin can assign roles. Check your MetaMask account.";
+      if (msg.includes("Internal JSON-RPC error")) msg = "MetaMask internal error. Please RESET your MetaMask account in Settings > Advanced.";
+      
+      toast.error(msg, { id: "tx" });
+      return { ok: false, error: msg };
+    }
+  }, [contract, provider]);
+
+  const upsertDistributor = useCallback(async (dist) => {
+    const addr = dist.walletAddress?.trim() || "";
+    if (!dist.name?.trim() || !dist.email?.trim() || !ethers.isAddress(addr) || addr === ethers.ZeroAddress) {
+      return { ok: false, error: "Valid name, email, and non-zero wallet address are required." };
+    }
     setDistributors(prev => {
       const exists = prev.find(d => d.id === dist.id);
-      if (exists) return prev.map(d => d.id === dist.id ? { ...d, ...dist } : d);
-      return [...prev, { ...dist, id: dist.id || newId("d"), assignedPharmacies: dist.assignedPharmacies || [] }];
+      if (exists) return prev.map(d => d.id === dist.id ? { ...d, ...dist, walletAddress: addr } : d);
+      return [...prev, { ...dist, walletAddress: addr, id: dist.id || "d-" + Date.now() }];
     });
-  };
+    return { ok: true };
+  }, []);
+
   const deleteDistributor = (id) => setDistributors(prev => prev.filter(d => d.id !== id));
 
-  const upsertPharmacy = (ph) => {
+  const upsertPharmacy = useCallback(async (ph) => {
+    const addr = ph.walletAddress?.trim() || "";
+    if (!ph.name?.trim() || !ph.email?.trim() || !ethers.isAddress(addr) || addr === ethers.ZeroAddress) {
+      return { ok: false, error: "Valid name, email, and non-zero wallet address are required." };
+    }
     setPharmacies(prev => {
       const exists = prev.find(p => p.id === ph.id);
-      if (exists) return prev.map(p => p.id === ph.id ? { ...p, ...ph } : p);
-      return [...prev, { ...ph, id: ph.id || newId("p") }];
+      if (exists) return prev.map(p => p.id === ph.id ? { ...p, ...ph, walletAddress: addr } : p);
+      return [...prev, { ...ph, walletAddress: addr, id: ph.id || "p-" + Date.now() }];
     });
-    // Sync distributor.assignedPharmacies
-    setDistributors(prev => prev.map(d => ({
-      ...d,
-      assignedPharmacies: d.id === ph.distributorId
-        ? Array.from(new Set([...(d.assignedPharmacies || []), ph.id]))
-        : (d.assignedPharmacies || []).filter(pid => pid !== ph.id),
-    })));
-  };
-  const deletePharmacy = (id) => {
-    setPharmacies(prev => prev.filter(p => p.id !== id));
-    setDistributors(prev => prev.map(d => ({ ...d, assignedPharmacies: (d.assignedPharmacies || []).filter(pid => pid !== id) })));
-  };
+    return { ok: true };
+  }, []);
 
-  // ---- Customer CRUD ----
-  const upsertCustomer = (c) => {
+  const deletePharmacy = (id) => setPharmacies(prev => prev.filter(p => p.id !== id));
+
+  const createDistributorOrder = useCallback(async (data) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.requestFromManufacturer(data.drugName, BigInt(data.quantity), data.preferredBatchId || "");
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const approveAndShipPharmacyOrder = useCallback(async (orderId, batchId, quantity, location) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx1 = await contract.approvePharmacyRequest(BigInt(orderId));
+      await tx1.wait();
+      const tx2 = await contract.shipToPharmacy(BigInt(orderId), batchId, BigInt(quantity), location);
+      await tx2.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const shipPharmacyOrder = useCallback(async (orderId, batchId, quantity, location) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.shipToPharmacy(BigInt(orderId), batchId, BigInt(quantity), location);
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const createPharmacyOrder = useCallback(async (data) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.requestFromDistributor(data.drugName, BigInt(data.quantity));
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const approveOnlyPharmacyOrder = useCallback(async (requestId) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.approvePharmacyRequest(BigInt(requestId));
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.shortMessage || err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const markOrderReceivedByPharmacy = useCallback(async (shipmentId, location) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.receiveFromDistributor(BigInt(shipmentId), location);
+      await tx.wait();
+      await fetchInventory();
+      return { ok: true };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
+
+  const upsertCustomer = useCallback((cust) => {
     setCustomers(prev => {
-      const exists = prev.find(x => x.id === c.id);
-      if (exists) return prev.map(x => x.id === c.id ? { ...x, ...c } : x);
-      return [...prev, { ...c, id: c.id || newId("c"), purchaseHistory: c.purchaseHistory || [] }];
+      const exists = prev.find(c => c.id === cust.id);
+      if (exists) return prev.map(c => c.id === cust.id ? { ...c, ...cust } : c);
+      return [...prev, { ...cust, id: cust.id || "c-" + Date.now(), purchaseHistory: [] }];
     });
-  };
-  const deleteCustomer = (id) => setCustomers(prev => prev.filter(c => c.id !== id));
+  }, []);
 
-  // Verify drug — find provenance
-  const verifyDrug = (batchId) => {
-    const mb = manufacturerBatches.find(b => b.batchId === batchId);
-    const usedInOrders = orders.filter(o =>
-      (o.shippedBatches || []).some(a => a.batchId === batchId) ||
-      (o.timeline || []).some(t => (t.batchAllocation || []).some(a => a.batchId === batchId))
-    );
-    const inDistInv = Object.entries(distributorInventories).flatMap(([dId, arr]) =>
-      arr.filter(b => b.batchId === batchId).map(b => ({ ...b, distributorId: dId }))
-    );
-    const inPharmInv = Object.entries(pharmacyInventories).flatMap(([pId, arr]) =>
-      arr.filter(b => b.batchId === batchId).map(b => ({ ...b, pharmacyId: pId }))
-    );
-    return { authentic: !!mb, manufacturerBatch: mb, usedInOrders, inDistInv, inPharmInv };
-  };
+  const deleteCustomer = useCallback((id) => {
+    setCustomers(prev => prev.filter(c => c.id !== id));
+  }, []);
+
+  const mapSaleCustomerWithBackend = useCallback(async ({ saleId, displayName, publicConsent }) => {
+    if (!account || !provider) {
+      return { ok: false, error: "Please connect your MetaMask wallet first." };
+    }
+    if (role !== 3) {
+      return { ok: false, error: "Only a registered Pharmacy wallet can map customer sales." };
+    }
+    const parsedSaleId = Number(saleId);
+    if (!Number.isInteger(parsedSaleId) || parsedSaleId <= 0) {
+      return { ok: false, error: "Valid positive Sale ID is required." };
+    }
+    const trimmedName = typeof displayName === "string" ? displayName.trim() : "";
+    if (!trimmedName) {
+      return { ok: false, error: "Customer display name is required." };
+    }
+
+    const apiBase = import.meta.env.VITE_API_URL || "http://localhost:4000";
+    try {
+      const network = await provider.getNetwork();
+      const expectedChainId = BigInt(import.meta.env.VITE_NETWORK_ID || "1337");
+      if (network.chainId !== expectedChainId) {
+        return { ok: false, error: `Wrong Network! Expected Chain ID ${expectedChainId}, got ${network.chainId}.` };
+      }
+
+      let token =
+        backendTokenRef.current.address?.toLowerCase() === account.toLowerCase()
+          ? backendTokenRef.current.token
+          : null;
+
+      if (!token) {
+        const nonceRes = await fetch(`${apiBase}/api/auth/nonce?address=${encodeURIComponent(account)}`);
+        const nonceData = await nonceRes.json().catch(() => ({}));
+        if (!nonceRes.ok || !nonceData.nonce || !nonceData.message) {
+          return { ok: false, error: nonceData.error || "Failed to obtain authentication nonce." };
+        }
+
+        const signer = await provider.getSigner();
+        const signature = await signer.signMessage(nonceData.message);
+
+        const verifyRes = await fetch(`${apiBase}/api/auth/verify`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ address: account, signature, nonce: nonceData.nonce }),
+        });
+        const verifyData = await verifyRes.json().catch(() => ({}));
+        if (!verifyRes.ok || !verifyData.token) {
+          return { ok: false, error: verifyData.error || "Wallet signature verification failed." };
+        }
+
+        token = verifyData.token;
+        backendTokenRef.current = { address: account, token };
+      }
+
+      const mapRes = await fetch(`${apiBase}/api/sales/map`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          saleId: parsedSaleId,
+          displayName: trimmedName,
+          publicConsent: Boolean(publicConsent),
+        }),
+      });
+      const mapData = await mapRes.json().catch(() => ({}));
+      if (mapRes.status === 401) {
+        backendTokenRef.current = { address: null, token: null };
+      }
+      if (!mapRes.ok) {
+        return { ok: false, error: mapData.error || "Failed to map customer to sale." };
+      }
+      return { ok: true, ...mapData };
+    } catch (err) {
+      let msg = err.shortMessage || err.message || "Customer mapping failed.";
+      if (err.code === 4001 || msg.toLowerCase().includes("rejected")) {
+        msg = "Signature request was rejected in MetaMask.";
+      }
+      return { ok: false, error: msg };
+    }
+  }, [account, provider, role]);
+
+  const sellToCustomer = useCallback(async (data) => {
+    if (!contract) return { ok: false, error: "Contract not loaded" };
+    try {
+      const tx = await contract.sellToCustomer(
+        data.batchId, 
+        BigInt(data.quantity), 
+        data.customerAddress, 
+        data.prescriptionIPFS || "", 
+        data.qrData || ""
+      );
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        return { ok: false, error: "Sale transaction failed on-chain." };
+      }
+
+      const signerAddress = (await contract.runner?.getAddress?.()) || account;
+      let extractedSaleId = null;
+      let parseError = null;
+      let mismatchError = null;
+      const expectedContractAddr = CONTRACT_ADDRESS?.toLowerCase();
+
+      for (const log of receipt.logs || []) {
+        if (log.address && expectedContractAddr && log.address.toLowerCase() !== expectedContractAddr) {
+          continue;
+        }
+        let parsed = null;
+        try {
+          parsed = contract.interface.parseLog(log);
+        } catch (e) {
+          parseError = e;
+          continue;
+        }
+        if (!parsed || parsed.name !== "DrugSold") continue;
+
+        const evSaleIdBig = parsed.args.saleId;
+        const evBatch = parsed.args.batchId;
+        const evPharmacy = parsed.args.pharmacy;
+        const evCustomer = parsed.args.customer;
+        const evQtyBig = parsed.args.quantity;
+
+        if (evSaleIdBig === undefined || evSaleIdBig === null || evSaleIdBig <= 0n) {
+          mismatchError = "DrugSold event saleId missing or invalid.";
+          continue;
+        }
+        if (evBatch !== data.batchId) {
+          mismatchError = "DrugSold event batchId mismatch.";
+          continue;
+        }
+        if (evPharmacy?.toLowerCase() !== signerAddress?.toLowerCase()) {
+          mismatchError = "DrugSold event pharmacy mismatch.";
+          continue;
+        }
+        if (evCustomer?.toLowerCase() !== data.customerAddress?.toLowerCase()) {
+          mismatchError = "DrugSold event customer mismatch.";
+          continue;
+        }
+        if (evQtyBig !== BigInt(data.quantity)) {
+          mismatchError = "DrugSold event quantity mismatch.";
+          continue;
+        }
+
+        extractedSaleId = evSaleIdBig.toString();
+        break;
+      }
+
+      if (!extractedSaleId) {
+        const errMsg = mismatchError || (parseError ? "DrugSold event parsing failed." : "DrugSold event not found in receipt.");
+        return { ok: false, hash: receipt.hash, error: `Sale confirmed on-chain, but ${errMsg}` };
+      }
+
+      const onChainSale = await contract.getSale(BigInt(extractedSaleId));
+      if (!onChainSale || onChainSale.saleId?.toString() !== extractedSaleId) {
+        return { ok: false, hash: receipt.hash, error: "On-chain getSale() verification failed." };
+      }
+
+      let mapRes = { ok: true };
+      if (data.customerName && data.customerName.trim()) {
+        mapRes = await mapSaleCustomerWithBackend({
+          saleId: extractedSaleId,
+          displayName: data.customerName.trim(),
+          publicConsent: Boolean(data.publicConsent),
+        });
+      }
+
+      // Update customer purchase history locally (match by customerId first; never match dead/zero address)
+      const newPurchase = {
+        saleId: extractedSaleId,
+        batchId: data.batchId,
+        drugId: data.drugId,
+        quantity: data.quantity,
+        date: Date.now(),
+        sourceOrderId: data.sourceOrderId || "DIRECT",
+        prescriptionData: data.prescriptionData || null
+      };
+      setCustomers(prev => applyCustomerPurchase(prev, {
+        customerId: data.customerId,
+        customerAddress: data.customerAddress,
+        newPurchase,
+      }));
+
+      // Add to global orders for verification provenance
+      setOrders(prev => [
+        {
+          id: "sale-" + Date.now(),
+          batchId: data.batchId,
+          customerId: data.customerId,
+          quantity: data.quantity,
+          date: Date.now(),
+          type: "SALE"
+        },
+        ...prev
+      ]);
+
+      await fetchInventory();
+      return {
+        ok: true,
+        saleId: extractedSaleId,
+        hash: receipt.hash,
+        mappingOk: mapRes.ok,
+        mappingError: mapRes.ok ? null : mapRes.error,
+      };
+    } catch (err) {
+      console.error(err);
+      return { ok: false, error: err.message };
+    }
+  }, [contract, fetchInventory]);
 
   const value = useMemo(() => ({
-    // data
     drugs, manufacturers, distributors, pharmacies,
-    manufacturerBatches, distributorInventories, pharmacyInventories,
+    allBatches, manufacturerBatches, distributorInventories, pharmacyInventories,
+    distributorRequests, pharmacyRequests,
+    allDistributorRequests, allPharmacyRequests, shipments,
     customers, orders, blockchain,
-    // helpers
+    account, role, isAdmin, adminAddress, contract,
+    assignRoleOnChain, revokeRoleOnChain, getRoleForAddress,
+    registerDistributorOnChain, registerPharmacyOnChain, revokeParticipantRoleOnChain,
     getDrug, getDistributor, getPharmacy, getCustomer, getOrder,
-    fefoAllocate, verifyDrug,
-    // manufacturer
-    registerBatch, approveDistributorOrder, rejectDistributorOrder, shipDistributorOrder,
+    fefoAllocate,
+    verifyDrug,
+    connectWallet,
+    registerBatch,
+    approveAndShipDistributorOrder, shipDistributorOrder, markOrderReceivedByDistributor, approveOnlyDistributorOrder,
     upsertDistributor, deleteDistributor, upsertPharmacy, deletePharmacy,
-    // distributor
-    createDistributorOrder, markOrderReceivedByDistributor,
-    shipPharmacyOrder, requestFromManufacturerForPharmacyOrder,
-    // pharmacy
-    createPharmacyOrder, markOrderReceivedByPharmacy, sellToCustomer,
     upsertCustomer, deleteCustomer,
-    setDrugs,
-  }), [drugs, distributors, pharmacies, manufacturerBatches, distributorInventories, pharmacyInventories, customers, orders, blockchain]);
+    createDistributorOrder, approveAndShipPharmacyOrder, shipPharmacyOrder, approveOnlyPharmacyOrder,
+    createPharmacyOrder, markOrderReceivedByPharmacy, sellToCustomer,
+    mapSaleCustomerWithBackend,
+    fetchInventory,
+    resetAppData: () => {
+      localStorage.clear();
+      window.location.href = "/";
+    }
+  }), [
+    drugs, manufacturers, distributors, pharmacies,
+    allBatches, manufacturerBatches, distributorInventories, pharmacyInventories,
+    distributorRequests, pharmacyRequests, allDistributorRequests, allPharmacyRequests, shipments,
+    customers, orders, blockchain, account, role, isAdmin, adminAddress, contract, fetchInventory,
+    assignRoleOnChain, revokeRoleOnChain, getRoleForAddress,
+    registerDistributorOnChain, registerPharmacyOnChain, revokeParticipantRoleOnChain,
+    upsertCustomer, deleteCustomer,
+    mapSaleCustomerWithBackend,
+    verifyDrug
+  ]);
+
 
   return <SupplyChainContext.Provider value={value}>{children}</SupplyChainContext.Provider>;
 }

@@ -1,0 +1,213 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ethers } from "ethers";
+import { createAuthController, buildCanonicalAuthMessage } from "../src/controllers/authController.js";
+import { createSalesController } from "../src/controllers/salesController.js";
+import { createVerifyController } from "../src/controllers/verifyController.js";
+import { maskDisplayName } from "../src/utils/masking.js";
+import { resolveJwtSecret } from "../src/config/env.js";
+
+function makeRes() {
+  const res = {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      this.body = payload;
+      return this;
+    },
+  };
+  return res;
+}
+
+describe("MediChain Customer Identity Backend", () => {
+  const wallet = ethers.Wallet.createRandom();
+  const otherWallet = ethers.Wallet.createRandom();
+  let mockClient;
+  let mockPool;
+  let mockBlockchain;
+
+  beforeEach(() => {
+    mockClient = {
+      query: vi.fn(),
+      release: vi.fn(),
+    };
+    mockPool = {
+      query: vi.fn(),
+      connect: vi.fn().mockResolvedValue(mockClient),
+    };
+    mockBlockchain = {
+      getRole: vi.fn().mockResolvedValue(3),
+      getSale: vi.fn().mockResolvedValue({
+        saleId: 1,
+        batchId: "BATCH_1",
+        pharmacy: wallet.address,
+        customer: otherWallet.address,
+        quantity: 2,
+        timestamp: 1700000000,
+      }),
+    };
+  });
+
+  it("1. Issues nonce and authenticates valid Pharmacy signature", async () => {
+    const auth = createAuthController({ pool: mockPool, blockchain: mockBlockchain });
+    mockPool.query.mockResolvedValueOnce({ rowCount: 1 });
+
+    const req1 = { query: { address: wallet.address } };
+    const res1 = makeRes();
+    await auth.getNonce(req1, res1);
+    expect(res1.statusCode).toBe(200);
+    expect(res1.body.nonce).toBeTruthy();
+
+    const sig = await wallet.signMessage(res1.body.message);
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ nonce: res1.body.nonce, expires_at: res1.body.expiresAt }] }) // UPDATE
+      .mockResolvedValueOnce({}); // COMMIT
+
+    const req2 = { body: { address: wallet.address, signature: sig, nonce: res1.body.nonce } };
+    const res2 = makeRes();
+    await auth.verifySignature(req2, res2);
+    expect(res2.statusCode).toBe(200);
+    expect(res2.body.token).toBeTruthy();
+  });
+
+  it("2. Rejects invalid signature and rolls back", async () => {
+    const auth = createAuthController({ pool: mockPool, blockchain: mockBlockchain });
+    const expiresAt = new Date(Date.now() + 60000).toISOString();
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ nonce: "n1", expires_at: expiresAt }] })
+      .mockResolvedValueOnce({}); // ROLLBACK
+
+    const msg = buildCanonicalAuthMessage({
+      domain: "medichain.local",
+      chainId: "1337",
+      address: wallet.address,
+      nonce: "n1",
+      expiresAt,
+    });
+    const wrongSig = await otherWallet.signMessage(msg);
+
+    const res = makeRes();
+    await auth.verifySignature({ body: { address: wallet.address, signature: wrongSig, nonce: "n1" } }, res);
+    expect(res.statusCode).toBe(401);
+    expect(mockClient.query).toHaveBeenCalledWith("ROLLBACK");
+  });
+
+  it("3. Rejects expired or replayed nonce", async () => {
+    const auth = createAuthController({ pool: mockPool, blockchain: mockBlockchain });
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // UPDATE returns 0 rows
+      .mockResolvedValueOnce({}); // ROLLBACK
+
+    const res = makeRes();
+    await auth.verifySignature({ body: { address: wallet.address, signature: "0xsig", nonce: "replayed" } }, res);
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("4. Rejects non-Pharmacy role", async () => {
+    const auth = createAuthController({ pool: mockPool, blockchain: mockBlockchain });
+    const expiresAt = new Date(Date.now() + 60000).toISOString();
+    const msg = buildCanonicalAuthMessage({
+      domain: "medichain.local",
+      chainId: "1337",
+      address: wallet.address,
+      nonce: "n2",
+      expiresAt,
+    });
+    const sig = await wallet.signMessage(msg);
+    mockBlockchain.getRole.mockResolvedValueOnce(1); // Manufacturer, not Pharmacy
+
+    mockClient.query
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ nonce: "n2", expires_at: expiresAt }] })
+      .mockResolvedValueOnce({});
+
+    const res = makeRes();
+    await auth.verifySignature({ body: { address: wallet.address, signature: sig, nonce: "n2" } }, res);
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("5. Rejects sale owned by another pharmacy", async () => {
+    const sales = createSalesController({ pool: mockPool, blockchain: mockBlockchain });
+    mockBlockchain.getSale.mockResolvedValueOnce({
+      saleId: 1,
+      batchId: "BATCH_1",
+      pharmacy: otherWallet.address,
+      customer: otherWallet.address,
+    });
+
+    const res = makeRes();
+    await sales.mapSaleCustomer(
+      { user: { address: wallet.address }, body: { saleId: 1, displayName: "Alice", publicConsent: true } },
+      res
+    );
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("6. Rejects duplicate sale mapping", async () => {
+    const sales = createSalesController({ pool: mockPool, blockchain: mockBlockchain });
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ sale_id: 1 }] }) // existing
+      .mockResolvedValueOnce({}); // ROLLBACK
+
+    const res = makeRes();
+    await sales.mapSaleCustomer(
+      { user: { address: wallet.address }, body: { saleId: 1, displayName: "Alice", publicConsent: true } },
+      res
+    );
+    expect(res.statusCode).toBe(409);
+  });
+
+  it("7. Maps valid sale customer inside DB transaction", async () => {
+    const sales = createSalesController({ pool: mockPool, blockchain: mockBlockchain });
+    mockClient.query
+      .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // no existing
+      .mockResolvedValueOnce({ rows: [{ id: "uuid-1" }] }) // INSERT customer
+      .mockResolvedValueOnce({}) // INSERT sale_mapping
+      .mockResolvedValueOnce({}); // COMMIT
+
+    const res = makeRes();
+    await sales.mapSaleCustomer(
+      { user: { address: wallet.address }, body: { saleId: 1, displayName: "Alice Smith", publicConsent: false } },
+      res
+    );
+    expect(res.statusCode).toBe(201);
+    expect(res.body.ok).toBe(true);
+  });
+
+  it("8. Public QR API masks name without consent and shows full name with consent", async () => {
+    const verify = createVerifyController({ pool: mockPool, blockchain: mockBlockchain });
+    mockPool.query.mockResolvedValueOnce({
+      rows: [
+        { sale_id: 1, pharmacy_address: wallet.address, display_name: "Alice Smith", public_consent: false },
+        { sale_id: 2, pharmacy_address: wallet.address, display_name: "Bob Jones", public_consent: true },
+      ],
+    });
+    mockBlockchain.getSale
+      .mockResolvedValueOnce({ saleId: 1, batchId: "BATCH_1", pharmacy: wallet.address })
+      .mockResolvedValueOnce({ saleId: 2, batchId: "BATCH_1", pharmacy: wallet.address });
+
+    const res = makeRes();
+    await verify.getBatchCustomers({ params: { batchId: "BATCH_1" } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.customers).toEqual([
+      { saleId: 1, customerDisplay: maskDisplayName("Alice Smith"), consentGranted: false },
+      { saleId: 2, customerDisplay: "Bob Jones", consentGranted: true },
+    ]);
+  });
+
+  it("9. Production JWT_SECRET validation fails fast when missing or weak", () => {
+    expect(() => resolveJwtSecret({ NODE_ENV: "production", JWT_SECRET: "" })).toThrow(/JWT_SECRET/);
+    expect(() => resolveJwtSecret({ NODE_ENV: "production", JWT_SECRET: "short-secret" })).toThrow(/JWT_SECRET/);
+    const strong = "a".repeat(32);
+    expect(resolveJwtSecret({ NODE_ENV: "production", JWT_SECRET: strong })).toBe(strong);
+    expect(resolveJwtSecret({ NODE_ENV: "development" })).toBe("dev-only-change-in-production");
+  });
+});

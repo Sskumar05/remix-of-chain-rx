@@ -1,0 +1,11 @@
+import { config } from "./config/env.js";
+import { pool } from "./db/pool.js";
+import { createBlockchainService } from "./services/blockchainService.js";
+import { createApp } from "./app.js";
+
+const blockchain = createBlockchainService();
+const app = createApp({ pool, blockchain });
+
+app.listen(config.port, () => {
+  console.log(`MediChain Customer Identity API listening on port ${config.port}`);
+});

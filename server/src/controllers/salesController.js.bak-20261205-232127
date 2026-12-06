@@ -1,0 +1,88 @@
+import { ethers } from "ethers";
+
+export function createSalesController({ pool, blockchain }) {
+  return {
+    async mapSaleCustomer(req, res) {
+      const pharmacyAddress = req.user.address;
+      const { saleId, displayName, publicConsent } = req.body || {};
+
+      const parsedSaleId = Number(saleId);
+      if (!Number.isInteger(parsedSaleId) || parsedSaleId <= 0) {
+        return res.status(400).json({ error: "Valid positive integer saleId is required." });
+      }
+
+      const trimmedName = typeof displayName === "string" ? displayName.trim() : "";
+      if (!trimmedName || trimmedName.length > 120) {
+        return res.status(400).json({ error: "Valid displayName (1-120 chars) is required." });
+      }
+
+      const consent = Boolean(publicConsent);
+
+      let sale;
+      try {
+        sale = await blockchain.getSale(parsedSaleId);
+      } catch {
+        return res.status(502).json({ error: "Unable to verify sale on blockchain." });
+      }
+
+      if (!sale || sale.saleId !== parsedSaleId || !sale.batchId) {
+        return res.status(404).json({ error: "Sale not found on-chain." });
+      }
+
+      if (sale.pharmacy.toLowerCase() !== pharmacyAddress.toLowerCase()) {
+        return res.status(403).json({ error: "Sale belongs to a different pharmacy." });
+      }
+
+      if (!ethers.isAddress(sale.customer) || sale.customer === ethers.ZeroAddress) {
+        return res.status(400).json({ error: "On-chain sale has an invalid customer address." });
+      }
+
+      const customerWallet = ethers.getAddress(sale.customer);
+      const client = await pool.connect();
+
+      try {
+        await client.query("BEGIN");
+
+        const existingSale = await client.query(
+          "SELECT sale_id, pharmacy_address FROM sale_mappings WHERE sale_id = $1",
+          [parsedSaleId]
+        );
+        if (existingSale.rowCount > 0) {
+          await client.query("ROLLBACK");
+          return res.status(409).json({ error: "Sale is already mapped." });
+        }
+
+        const custRes = await client.query(
+          `INSERT INTO pharmacy_customers (pharmacy_address, customer_wallet, display_name, public_consent)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (pharmacy_address, customer_wallet)
+           DO UPDATE SET display_name = EXCLUDED.display_name, public_consent = EXCLUDED.public_consent
+           RETURNING id`,
+          [pharmacyAddress, customerWallet, trimmedName, consent]
+        );
+
+        const customerId = custRes.rows[0].id;
+
+        await client.query(
+          `INSERT INTO sale_mappings (sale_id, batch_id, pharmacy_address, customer_id)
+           VALUES ($1, $2, $3, $4)`,
+          [parsedSaleId, sale.batchId, pharmacyAddress, customerId]
+        );
+
+        await client.query("COMMIT");
+
+        return res.status(201).json({
+          ok: true,
+          saleId: parsedSaleId,
+          batchId: sale.batchId,
+          consentGranted: consent,
+        });
+      } catch {
+        await client.query("ROLLBACK");
+        return res.status(500).json({ error: "Failed to persist sale mapping." });
+      } finally {
+        client.release();
+      }
+    },
+  };
+}

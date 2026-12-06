@@ -1,26 +1,46 @@
+@import "aos/dist/aos.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@import "aos/dist/aos.css";
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  /* Hide scrollbar for Chrome, Safari and Opera */
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  /* Hide scrollbar for IE, Edge and Firefox */
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
 
 /* Deepseek theme — all colors HSL */
 @layer base {
   :root {
     /* Deepseek dark theme */
-    --background: 220 22% 5%;        /* #0a0c10 */
-    --foreground: 0 0% 88%;          /* #e0e0e0 */
+    --background: 220 22% 5%;
+    /* #0a0c10 */
+    --foreground: 0 0% 88%;
+    /* #e0e0e0 */
 
-    --card: 230 14% 14%;             /* #1e1f2a */
+    --card: 230 14% 14%;
+    /* #1e1f2a */
     --card-foreground: 0 0% 88%;
 
     --popover: 230 14% 14%;
     --popover-foreground: 0 0% 88%;
 
-    --primary: 187 100% 50%;         /* #00e5ff */
+    --primary: 187 100% 50%;
+    /* #00e5ff */
     --primary-foreground: 220 22% 5%;
 
-    --secondary: 210 100% 40%;       /* #0066cc */
+    --secondary: 210 100% 40%;
+    /* #0066cc */
     --secondary-foreground: 0 0% 98%;
 
     --muted: 230 14% 18%;
@@ -38,7 +58,8 @@
     --success: 142 71% 45%;
     --success-foreground: 0 0% 98%;
 
-    --border: 232 14% 20%;           /* #2a2c3a */
+    --border: 232 14% 20%;
+    /* #2a2c3a */
     --input: 232 14% 20%;
     --ring: 187 100% 50%;
 
@@ -87,14 +108,30 @@
 }
 
 @layer base {
-  * { @apply border-border; }
-  html, body, #root { @apply bg-background text-foreground; min-height: 100vh; }
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    @apply bg-background text-foreground;
+    min-height: 100vh;
+  }
+
   body {
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
     background-image: var(--gradient-glow);
     background-attachment: fixed;
   }
-  h1, h2, h3, h4 { font-family: 'Space Grotesk', 'Inter', sans-serif; letter-spacing: -0.02em; }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: 'Space Grotesk', 'Inter', sans-serif;
+    letter-spacing: -0.02em;
+  }
 }
 
 @layer components {
@@ -102,13 +139,18 @@
     @apply bg-card/80 backdrop-blur-xl border border-border rounded-xl;
     box-shadow: var(--shadow-card);
   }
-  .glow-primary { box-shadow: var(--shadow-glow); }
+
+  .glow-primary {
+    box-shadow: var(--shadow-glow);
+  }
+
   .gradient-text {
     background: var(--gradient-primary);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
+
   .timeline-dot {
     @apply w-3 h-3 rounded-full bg-primary;
     box-shadow: 0 0 0 4px hsl(var(--primary) / 0.15);

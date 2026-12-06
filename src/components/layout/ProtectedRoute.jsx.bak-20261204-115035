@@ -1,0 +1,42 @@
+import { useState, useEffect } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
+import SplashScreen from "@/components/SplashScreen";
+
+export default function ProtectedRoute({ role, children }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [showSplash, setShowSplash] = useState(() => {
+    return !!user && !sessionStorage.getItem("splash_shown");
+  });
+
+  useEffect(() => {
+    if (user && !sessionStorage.getItem("splash_shown")) {
+      setShowSplash(true);
+    }
+  }, [user]);
+
+  if (!user) return <Navigate to="/" state={{ from: location }} replace />;
+
+  if (role && user.role !== role) {
+    const map = { 
+      manufacturer: "/admin/manufacturer", 
+      distributor: "/user/distributor/inventory", 
+      pharmacy: "/user/pharmacy/inventory" 
+    };
+    return <Navigate to={map[user.role] || "/"} replace />;
+  }
+
+  if (showSplash) {
+    return (
+      <SplashScreen 
+        onFinish={() => {
+          sessionStorage.setItem("splash_shown", "true");
+          setShowSplash(false);
+        }} 
+      />
+    );
+  }
+
+  return children;
+}

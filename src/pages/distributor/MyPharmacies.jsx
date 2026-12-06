@@ -1,60 +1,111 @@
+import { useState, useMemo } from "react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import StatCard from "@/components/StatCard";
 import { useSupplyChain } from "@/context/SupplyChainContext";
 import { useAuth } from "@/context/AuthContext";
 import { distributorNav } from "./_nav";
-import { Building2, Mail, Phone, MapPin } from "lucide-react";
+import { Building2, Mail, Phone, MapPin, Search, Users, Map, ShieldCheck } from "lucide-react";
 
 export default function MyPharmacies() {
   const { user } = useAuth();
-  const { pharmacies, distributorInventories } = useSupplyChain();
-  const mine = pharmacies.filter(p => p.distributorId === user.id);
-  const myInv = distributorInventories[user.id] || [];
+  const { pharmacies, distributors } = useSupplyChain();
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const mine = useMemo(() => {
+    const myDist = distributors.find(d => d.walletAddress?.toLowerCase() === user.address?.toLowerCase());
+    if (!myDist) return pharmacies;
+    const assigned = pharmacies.filter(p => p.distributorId === myDist.id);
+    return assigned.length > 0 ? assigned : pharmacies;
+  }, [pharmacies, distributors, user.address]);
+
+  const stats = useMemo(() => {
+    const total = mine.length;
+    const cities = new Set(mine.map(p => p.address.split(",").pop().trim())).size;
+    return { total, cities };
+  }, [mine]);
+
+  const filtered = useMemo(() => {
+    return mine.filter(p => 
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      p.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.email.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+  }, [mine, searchQuery]);
 
   return (
     <DashboardLayout title="My Pharmacies" items={distributorNav} accent="Distributor">
-      <div className="grid md:grid-cols-2 gap-4" data-aos="fade-up">
-        {mine.map(p => (
-          <div key={p.id} className="glass-card p-5">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/15 text-primary flex items-center justify-center"><Building2 className="w-5 h-5" /></div>
-              <div className="min-w-0 flex-1">
-                <div className="font-display text-lg font-bold">{p.name}</div>
-                <div className="text-xs text-muted-foreground space-y-0.5 mt-1">
-                  <div className="flex items-center gap-1.5"><Mail className="w-3 h-3" /> {p.email}</div>
-                  <div className="flex items-center gap-1.5"><Phone className="w-3 h-3" /> {p.contact}</div>
-                  <div className="flex items-center gap-1.5"><MapPin className="w-3 h-3" /> {p.address}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-        {mine.length === 0 && <div className="glass-card p-8 text-center text-muted-foreground text-sm col-span-full">No pharmacies assigned.</div>}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6" data-aos="fade-down">
+        <StatCard icon={Building2} label="Registered Pharmacies" value={stats.total} accent="primary" />
+        <StatCard icon={Map} label="Regions Covered" value={stats.cities} accent="secondary" />
+        <StatCard icon={ShieldCheck} label="Verified Status" value="100%" accent="success" />
+        <StatCard icon={Users} label="Total Partnerships" value={stats.total} accent="warning" />
       </div>
 
-      <h2 className="font-display text-lg font-bold mt-10 mb-3">Current inventory</h2>
+      <div className="mb-6 max-w-md" data-aos="fade-up">
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input 
+            value={searchQuery} 
+            onChange={e => setSearchQuery(e.target.value)} 
+            placeholder="Search by Name, Address or Email..." 
+            className="w-full pl-9 pr-3 py-2 rounded-lg bg-background border border-input text-sm focus:ring-2 focus:ring-primary/20 transition-all"
+          />
+        </div>
+      </div>
+
       <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
-            <tr>
-              <th className="text-left px-4 py-3 font-semibold">Batch</th>
-              <th className="text-left px-4 py-3 font-semibold">Drug</th>
-              <th className="text-left px-4 py-3 font-semibold">Qty</th>
-              <th className="text-left px-4 py-3 font-semibold">Expiry</th>
-            </tr>
-          </thead>
-          <tbody>
-            {myInv.map(b => (
-              <tr key={b.batchId + b.sourceOrderId} className="border-t border-border">
-                <td className="px-4 py-3 font-mono text-xs">{b.batchId}</td>
-                <td className="px-4 py-3">{b.drugId}</td>
-                <td className="px-4 py-3 font-semibold">{b.quantity}</td>
-                <td className="px-4 py-3 text-muted-foreground">{b.expiry}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+              <tr>
+                <th className="text-left px-4 py-4 font-semibold">Pharmacy Name</th>
+                <th className="text-left px-4 py-4 font-semibold">Contact Details</th>
+                <th className="text-left px-4 py-4 font-semibold">Location</th>
+                <th className="text-right px-4 py-4 font-semibold">Status</th>
               </tr>
-            ))}
-            {myInv.length === 0 && <tr><td colSpan="4" className="px-4 py-6 text-center text-muted-foreground text-sm">No stock</td></tr>}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan="4" className="px-4 py-12 text-center text-muted-foreground">
+                    No pharmacies found.
+                  </td>
+                </tr>
+              )}
+              {filtered.map(p => (
+                <tr key={p.id} className="hover:bg-muted/30 transition-colors">
+                  <td className="px-4 py-4">
+                    <div className="font-bold text-foreground">{p.name}</div>
+                    <div className="text-[10px] text-primary font-mono mt-0.5 uppercase tracking-tighter font-bold">{p.id}</div>
+                  </td>
+                  <td className="px-4 py-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Mail className="w-3 h-3" /> {p.email}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Phone className="w-3 h-3" /> {p.contact}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-4">
+                    <div className="flex items-start gap-1.5 text-xs text-muted-foreground max-w-[200px]">
+                      <MapPin className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <span>{p.address}</span>
+                    </div>
+                  </td>
+                  <td className="px-4 py-4 text-right">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success/10 text-success text-[10px] font-bold uppercase border border-success/20">
+                      Active Partner
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </DashboardLayout>
   );
 }
+

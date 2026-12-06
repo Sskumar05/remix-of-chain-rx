@@ -1,0 +1,48 @@
+import { maskDisplayName } from "../utils/masking.js";
+
+export function createVerifyController({ pool, blockchain }) {
+  return {
+    async getBatchCustomers(req, res) {
+      const batchId = typeof req.params.batchId === "string" ? req.params.batchId.trim() : "";
+      if (!batchId) {
+        return res.status(400).json({ error: "batchId is required." });
+      }
+
+      try {
+        const result = await pool.query(
+          `SELECT sm.sale_id, sm.pharmacy_address, pc.display_name, pc.public_consent
+           FROM sale_mappings sm
+           JOIN pharmacy_customers pc ON pc.id = sm.customer_id
+           WHERE sm.batch_id = $1
+           ORDER BY sm.sale_id ASC`,
+          [batchId]
+        );
+
+        const verifiedCustomers = [];
+        for (const row of result.rows) {
+          try {
+            const onChainSale = await blockchain.getSale(row.sale_id);
+            if (
+              onChainSale &&
+              onChainSale.saleId === Number(row.sale_id) &&
+              onChainSale.batchId === batchId &&
+              onChainSale.pharmacy.toLowerCase() === row.pharmacy_address.toLowerCase()
+            ) {
+              verifiedCustomers.push({
+                saleId: Number(row.sale_id),
+                customerDisplay: row.public_consent ? row.display_name : maskDisplayName(row.display_name),
+                consentGranted: Boolean(row.public_consent),
+              });
+            }
+          } catch {
+            // Skip unverified records if on-chain check fails
+          }
+        }
+
+        return res.json({ batchId, customers: verifiedCustomers });
+      } catch {
+        return res.status(500).json({ error: "Unable to retrieve customer verification records." });
+      }
+    },
+  };
+}

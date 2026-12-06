@@ -1,10 +1,18 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import { useSupplyChain } from "@/context/SupplyChainContext";
 import { Pill, ArrowLeft } from "lucide-react";
 import toast from "react-hot-toast";
 
+
 const presets = {
+  admin: {
+    title: "Admin Portal",
+    accent: "from-primary to-secondary",
+    redirect: "/admin/dashboard",
+    desc: "Manage on-chain roles (Manufacturer, Distributor, Pharmacy) as contract Admin.",
+  },
   manufacturer: {
     title: "Manufacturer Portal",
     accent: "from-primary to-secondary",
@@ -17,7 +25,7 @@ const presets = {
     title: "Distributor Portal",
     accent: "from-secondary to-primary",
     sample: "dist1@example.com",
-    redirect: "/user/distributor/orders",
+    redirect: "/user/distributor/inventory",
     hints: ["dist1@example.com", "dist2@example.com"],
     desc: "Fulfill pharmacy orders and restock from manufacturer.",
   },
@@ -33,21 +41,9 @@ const presets = {
 
 export default function Login({ role }) {
   const cfg = presets[role];
-  const [email, setEmail] = useState(cfg.sample);
-  const [password, setPassword] = useState("demo123");
   const { login } = useAuth();
+  const { connectWallet } = useSupplyChain();
   const navigate = useNavigate();
-
-  const submit = (e) => {
-    e.preventDefault();
-    const res = login(role, email.trim().toLowerCase());
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
-    }
-    toast.success(`Welcome, ${res.user.name}`);
-    navigate(cfg.redirect);
-  };
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-10">
@@ -59,40 +55,75 @@ export default function Login({ role }) {
           <ArrowLeft className="w-4 h-4" /> Back to home
         </Link>
         <div className="glass-card p-7 md:p-8" data-aos="fade-up">
-          <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${cfg.accent} flex items-center justify-center mb-5 glow-primary`}>
-            <Pill className="w-6 h-6 text-primary-foreground" strokeWidth={2.5} />
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-6">
+              <img src="/only_logo.png" alt="Logo" className="w-16 h-16 object-contain" />
+            </div>
+            <h1 className="font-display text-2xl font-bold">{cfg.title}</h1>
+            <p className="text-sm text-muted-foreground mt-1.5">{cfg.desc}</p>
           </div>
-          <h1 className="font-display text-2xl font-bold">{cfg.title}</h1>
-          <p className="text-sm text-muted-foreground mt-1.5">{cfg.desc}</p>
 
-          <form onSubmit={submit} className="mt-6 space-y-4">
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Email</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
-                className="mt-1.5 w-full px-3.5 py-2.5 rounded-lg bg-background border border-input text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
-            </div>
-            <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Password</label>
-              <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
-                className="mt-1.5 w-full px-3.5 py-2.5 rounded-lg bg-background border border-input text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary" />
-              <div className="text-[11px] text-muted-foreground mt-1.5">Demo mode — any password works.</div>
-            </div>
-            <button type="submit" className="w-full py-3 rounded-lg bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-opacity glow-primary">
-              Sign in
+          <div className="mt-8 space-y-4">
+            <button 
+              onClick={async () => {
+                const res = await connectWallet();
+                if (res) {
+                  if (role === "admin") {
+                    if (!res.isAdmin) {
+                      toast.error("Connected wallet is not the contract Admin.");
+                      return;
+                    }
+                    login("admin", res.account, 0);
+                    toast.success("Connected as Contract Admin");
+                    navigate(cfg.redirect);
+                    return;
+                  }
+
+                  // Role validation (0: None, 1: Manufacturer, 2: Distributor, 3: Pharmacy)
+                  if (res.role === 0) {
+                    toast.error("This wallet is unregistered (Role.None). Please contact the admin to assign a role.");
+                    return;
+                  }
+                  const rolesMap = { 1: "manufacturer", 2: "distributor", 3: "pharmacy" };
+                  if (rolesMap[res.role] !== role) {
+                    toast.error(`Connected wallet is not a registered ${role}. Your role is ${rolesMap[res.role] || "Unknown"}.`);
+                    return;
+                  }
+                  
+                  // Login success
+                  login(role, res.account, res.role); 
+                  toast.success(`Connected as ${role}`);
+                  navigate(cfg.redirect);
+                }
+              }}
+              className="w-full py-3.5 rounded-lg bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-all glow-primary flex items-center justify-center gap-2"
+            >
+              <img src="https://upload.wikimedia.org/wikipedia/commons/3/36/MetaMask_Fox.svg" className="w-5 h-5" alt="MetaMask" />
+              Connect MetaMask
             </button>
-          </form>
-
-          <div className="mt-6 pt-5 border-t border-border">
-            <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-2">Demo accounts</div>
-            <div className="space-y-1">
-              {cfg.hints.map(h => (
-                <button key={h} onClick={() => setEmail(h)}
-                  className="w-full text-left px-2.5 py-1.5 rounded text-xs font-mono bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-                  {h}
-                </button>
-              ))}
+            <div className="text-[11px] text-center text-muted-foreground mt-4 italic">
+              Please ensure your MetaMask is connected to the {import.meta.env.VITE_NETWORK_NAME} network.
             </div>
           </div>
+
+
+          <div className="mt-8 space-y-4 text-center">
+            <div className="text-[11px] uppercase tracking-wider text-muted-foreground">Network Status</div>
+            <div className="text-xs font-mono bg-muted/40 p-2 rounded border border-border">
+              {import.meta.env.VITE_NETWORK_NAME} (ID: {import.meta.env.VITE_NETWORK_ID})
+            </div>
+            {role !== "admin" && (
+              <div className="pt-2">
+                <Link
+                  to="/admin-login"
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Contract Admin? Go to Admin Portal →
+                </Link>
+              </div>
+            )}
+          </div>
+
         </div>
       </div>
     </div>
