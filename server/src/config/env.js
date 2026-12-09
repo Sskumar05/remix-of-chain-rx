@@ -37,4 +37,10 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN || "http://localhost:5173",
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN),
   appDomain: process.env.APP_DOMAIN || "medichain.local",
+  supabaseUrl: typeof process.env.SUPABASE_URL === "string" ? process.env.SUPABASE_URL.trim() : "",
+  supabaseServiceRoleKey:
+    typeof process.env.SUPABASE_SERVICE_ROLE_KEY === "string"
+      ? process.env.SUPABASE_SERVICE_ROLE_KEY.trim()
+      : "",
+  databaseUrl: typeof process.env.DATABASE_URL === "string" ? process.env.DATABASE_URL.trim() : "",
 };

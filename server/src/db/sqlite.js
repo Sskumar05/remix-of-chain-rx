@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultSchemaPath = path.resolve(__dirname, "001_init_customer_identity_sqlite.sql");
+const roleWiseMigrationPath = path.resolve(__dirname, "../../migrations/002_role_wise_architecture.sql");
 
 export function createSqliteDb(dbPath) {
   const isMemory = !dbPath || dbPath === ":memory:";
@@ -21,7 +22,13 @@ export function createSqliteDb(dbPath) {
 
   function initSchema(schemaPath = defaultSchemaPath) {
     const sql = fs.readFileSync(schemaPath, "utf8");
-    db.exec(sql);
+    withTransaction(() => {
+      db.exec(sql);
+      if (schemaPath === defaultSchemaPath && fs.existsSync(roleWiseMigrationPath)) {
+        const migrationSql = fs.readFileSync(roleWiseMigrationPath, "utf8");
+        db.exec(migrationSql);
+      }
+    });
   }
 
   function withTransaction(fn) {

@@ -50,9 +50,9 @@ export default function DistributorInventory() {
 
       {/* Stock Table */}
       <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="overflow-x-auto">
+        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+            <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-4 font-semibold w-16">Image</th>
                 <th className="text-left px-4 py-4 font-semibold">Batch ID</th>

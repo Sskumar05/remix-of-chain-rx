@@ -13,6 +13,8 @@ export function createBlockchainService(providerOverride = null) {
   const contract = new ethers.Contract(config.contractAddress, contractABI, provider);
 
   return {
+    provider,
+    contract,
     async getRole(address) {
       const role = await contract.getRole(address);
       return Number(role);

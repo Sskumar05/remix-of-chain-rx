@@ -28,3 +28,10 @@ server/data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# Environment & Secret Files
+.env
+.env.*
+server/.env
+*.env.local
+!*.env.example

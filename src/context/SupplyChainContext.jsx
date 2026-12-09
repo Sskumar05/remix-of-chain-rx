@@ -818,17 +818,129 @@ export function SupplyChainProvider({ children }) {
     }
   }, [contract, fetchInventory]);
 
-  const upsertCustomer = useCallback((cust) => {
-    setCustomers(prev => {
-      const exists = prev.find(c => c.id === cust.id);
-      if (exists) return prev.map(c => c.id === cust.id ? { ...c, ...cust } : c);
-      return [...prev, { ...cust, id: cust.id || "c-" + Date.now(), purchaseHistory: [] }];
-    });
-  }, []);
+  const getBackendAuthToken = useCallback(async () => {
+    if (!account || !provider) {
+      throw new Error("Please connect your MetaMask wallet first.");
+    }
+    if (role !== 3) {
+      throw new Error("Only a registered Pharmacy wallet can manage customers.");
+    }
+    const apiBase = import.meta.env.VITE_API_URL || "http://localhost:4000";
+    let token =
+      backendTokenRef.current.address?.toLowerCase() === account.toLowerCase()
+        ? backendTokenRef.current.token
+        : null;
+    if (token) return { apiBase, token };
 
-  const deleteCustomer = useCallback((id) => {
-    setCustomers(prev => prev.filter(c => c.id !== id));
-  }, []);
+    const nonceRes = await fetch(`${apiBase}/api/auth/nonce?address=${encodeURIComponent(account)}`);
+    const nonceData = await nonceRes.json().catch(() => ({}));
+    if (!nonceRes.ok || !nonceData.nonce || !nonceData.message) {
+      throw new Error(nonceData.error || "Failed to obtain authentication nonce.");
+    }
+    const signer = await provider.getSigner();
+    const signature = await signer.signMessage(nonceData.message);
+    const verifyRes = await fetch(`${apiBase}/api/auth/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: account, signature, nonce: nonceData.nonce }),
+    });
+    const verifyData = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !verifyData.token) {
+      throw new Error(verifyData.error || "Wallet signature verification failed.");
+    }
+    token = verifyData.token;
+    backendTokenRef.current = { address: account, token };
+    return { apiBase, token };
+  }, [account, provider, role]);
+
+  const loadCustomers = useCallback(async () => {
+    if (!account || !provider || role !== 3) return [];
+    const { apiBase, token } = await getBackendAuthToken();
+    const res = await fetch(`${apiBase}/api/customers`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+      backendTokenRef.current = { address: null, token: null };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to load customers.");
+    }
+    const mapped = (data.customers || []).map((c) => ({
+      id: c.id,
+      name: c.display_name,
+      age: c.age ?? "",
+      walletAddress: c.customer_wallet,
+      publicConsent: Boolean(c.public_consent),
+      pharmacyId: c.pharmacy_address,
+      contact: c.customer_wallet,
+      purchaseCount: Number(c.purchase_count ?? 0),
+      purchaseHistory: [],
+    }));
+    setCustomers(mapped);
+    return mapped;
+  }, [account, provider, role, getBackendAuthToken]);
+
+  const upsertCustomer = useCallback(async (cust) => {
+    const { apiBase, token } = await getBackendAuthToken();
+    const isUpdate = Boolean(cust.id && !String(cust.id).startsWith("c-"));
+    const url = isUpdate
+      ? `${apiBase}/api/customers/${encodeURIComponent(cust.id)}`
+      : `${apiBase}/api/customers`;
+    const res = await fetch(url, {
+      method: isUpdate ? "PUT" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        displayName: cust.name,
+        customerWallet: cust.walletAddress || "",
+        publicConsent: Boolean(cust.publicConsent),
+        age: cust.age === "" || cust.age === undefined || cust.age === null ? null : Number(cust.age),
+      }),
+    });
+    if (res.status === 401) {
+      backendTokenRef.current = { address: null, token: null };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.customer) {
+      throw new Error(data.error || "Failed to save customer.");
+    }
+    const saved = {
+      id: data.customer.id,
+      name: data.customer.display_name,
+      age: data.customer.age ?? "",
+      walletAddress: data.customer.customer_wallet,
+      publicConsent: Boolean(data.customer.public_consent),
+      pharmacyId: data.customer.pharmacy_address,
+      contact: data.customer.customer_wallet,
+      purchaseCount: Number(data.customer.purchase_count ?? 0),
+      purchaseHistory: cust.purchaseHistory || [],
+    };
+    setCustomers((prev) => {
+      const exists = prev.find((c) => c.id === saved.id);
+      if (exists) return prev.map((c) => (c.id === saved.id ? saved : c));
+      return [saved, ...prev];
+    });
+    return saved;
+  }, [getBackendAuthToken]);
+
+  const deleteCustomer = useCallback(async (id) => {
+    const { apiBase, token } = await getBackendAuthToken();
+    const res = await fetch(`${apiBase}/api/customers/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401) {
+      backendTokenRef.current = { address: null, token: null };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to archive customer.");
+    }
+    setCustomers((prev) => prev.filter((c) => c.id !== id));
+  }, [getBackendAuthToken]);
 
   const mapSaleCustomerWithBackend = useCallback(async ({ saleId, displayName, publicConsent }) => {
     if (!account || !provider) {
@@ -1055,7 +1167,7 @@ export function SupplyChainProvider({ children }) {
     registerBatch,
     approveAndShipDistributorOrder, shipDistributorOrder, markOrderReceivedByDistributor, approveOnlyDistributorOrder,
     upsertDistributor, deleteDistributor, upsertPharmacy, deletePharmacy,
-    upsertCustomer, deleteCustomer,
+    loadCustomers, upsertCustomer, deleteCustomer,
     createDistributorOrder, approveAndShipPharmacyOrder, shipPharmacyOrder, approveOnlyPharmacyOrder,
     createPharmacyOrder, markOrderReceivedByPharmacy, sellToCustomer,
     mapSaleCustomerWithBackend,
@@ -1071,7 +1183,7 @@ export function SupplyChainProvider({ children }) {
     customers, orders, blockchain, account, role, isAdmin, adminAddress, contract, fetchInventory,
     assignRoleOnChain, revokeRoleOnChain, getRoleForAddress,
     registerDistributorOnChain, registerPharmacyOnChain, revokeParticipantRoleOnChain,
-    upsertCustomer, deleteCustomer,
+    loadCustomers, upsertCustomer, deleteCustomer,
     mapSaleCustomerWithBackend,
     verifyDrug
   ]);

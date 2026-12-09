@@ -1,19 +1,44 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
 import AOS from "aos";
-import { useSupplyChain } from "@/context/SupplyChainContext";
-import { Pill, Truck, Building2, Store, ShieldCheck, Activity, Boxes, Stethoscope, ArrowRight, QrCode, Upload, Search, X } from "lucide-react";
+import {
+  Truck,
+  Building2,
+  Store,
+  ShieldCheck,
+  Boxes,
+  Stethoscope,
+  ArrowRight,
+  QrCode,
+  Upload,
+  Search,
+  CheckCircle2,
+  Menu,
+  X,
+} from "lucide-react";
 import jsQR from "jsqr";
 import toast from "react-hot-toast";
 
 export default function Home() {
-  const { drugs, distributors, pharmacies, orders, blockchain } = useSupplyChain();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const [isScanning, setIsScanning] = useState(false);
   const [manualBatchId, setManualBatchId] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  useEffect(() => { AOS.refreshHard?.(); }, []);
+  const scrollToSection = (e, href) => {
+    e.preventDefault();
+    const id = href.replace("#", "");
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    setMobileMenuOpen(false);
+  };
+
+  useEffect(() => {
+    AOS.refreshHard?.();
+  }, []);
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
@@ -31,10 +56,9 @@ export default function Home() {
         context.drawImage(img, 0, 0, img.width, img.height);
         const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(imageData.data, imageData.width, imageData.height);
-        
+
         setIsScanning(false);
         if (code) {
-          // Extract batch ID from URL: .../verify/BATCH-ID
           const url = code.data;
           const parts = url.split("/");
           const batchId = parts[parts.length - 1];
@@ -53,285 +77,397 @@ export default function Home() {
     reader.readAsDataURL(file);
   };
 
-  const portals = [
-    { to: "/manufacturer-login", title: "Manufacturer", desc: "Register batches, approve and ship orders.", icon: Building2, color: "from-primary/20 to-primary/5", border: "border-primary/30" },
-    { to: "/distributor-login", title: "Distributor", desc: "Fulfill pharmacy orders, restock from manufacturer.", icon: Truck, color: "from-secondary/30 to-secondary/5", border: "border-secondary/40" },
-    { to: "/pharmacy-login", title: "Pharmacy", desc: "Sell to customers with prescription compliance.", icon: Store, color: "from-success/20 to-success/5", border: "border-success/30" },
+  const navLinks = [
+    { href: "#home", label: "Home" },
+    { href: "#about", label: "About" },
+    { href: "#features", label: "Features" },
+    { href: "#how-it-works", label: "How It Works" },
+    { href: "#portals", label: "Portals" },
+    { href: "#verify", label: "Verify Medicine" },
   ];
 
-  const stats = [
-    { icon: Boxes, label: "Registered drugs", value: drugs.length },
-    { icon: Truck, label: "Distributors", value: distributors.length },
-    { icon: Store, label: "Pharmacies", value: pharmacies.length },
-    { icon: Activity, label: "Tracked orders", value: orders.length },
-    { icon: ShieldCheck, label: "Chain events", value: blockchain.length },
+  const portals = [
+    {
+      to: "/manufacturer-login",
+      title: "Manufacturer",
+      desc: "Register batches, approve and ship orders.",
+      icon: Building2,
+    },
+    {
+      to: "/distributor-login",
+      title: "Distributor",
+      desc: "Fulfill pharmacy orders, restock from manufacturer.",
+      icon: Truck,
+    },
+    {
+      to: "/pharmacy-login",
+      title: "Pharmacy",
+      desc: "Sell to customers with prescription compliance.",
+      icon: Store,
+    },
+  ];
+
+  const features = [
+    {
+      icon: ShieldCheck,
+      title: "Immutable Provenance",
+      desc: "Record important medicine-related activities on the blockchain.",
+    },
+    {
+      icon: Stethoscope,
+      title: "Prescription Integrity",
+      desc: "Support prescription-related checks in the medicine workflow.",
+    },
+    {
+      icon: Boxes,
+      title: "FEFO Intelligent Shipping",
+      desc: "Support First Expiry, First Out inventory allocation.",
+    },
+  ];
+
+  const workflowSteps = [
+    { title: "Pharmacy Requests", desc: "Pharmacy submits a medicine order to a distributor.", icon: Store },
+    { title: "Distributor Reviews", desc: "Distributor reviews and approves the request.", icon: CheckCircle2 },
+    { title: "Manufacturer Ships", desc: "Manufacturer dispatches verified batch stock.", icon: Building2 },
+    { title: "Distributor Forwards", desc: "Distributor ships allocated stock to pharmacy.", icon: Truck },
+    { title: "Pharmacy Sells", desc: "Pharmacy records sale and issues QR receipt.", icon: QrCode },
   ];
 
   return (
-    <div className="min-h-screen">
-      {/* Top nav */}
-      <nav className="border-b border-border/60 bg-background/60 backdrop-blur-xl sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img src="/only_logo.png" alt="Logo" className="w-10 h-10 object-contain" />
-            <div className="font-display font-bold text-xl tracking-tight text-foreground">MediChain</div>
-          </div>
-          <div className="hidden md:flex items-center gap-1 text-sm">
-            <a href="#features" className="px-3 py-2 text-muted-foreground hover:text-foreground transition-colors font-medium">Features</a>
-            <a href="#portals" className="px-3 py-2 text-muted-foreground hover:text-foreground transition-colors font-medium">Portals</a>
-            <a href="#verify" className="px-3 py-2 text-primary font-bold hover:text-primary/80 transition-colors">Verify Medicine</a>
-          </div>
-          <Link to="/manufacturer-login" className="text-xs md:text-sm font-bold px-5 py-2.5 rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition-all shadow-lg shadow-primary/20">
-            Portal Access
-          </Link>
-        </div>
-      </nav>
+    <div className="min-h-screen bg-[#171717] text-[#FFFFFF] overflow-x-hidden selection:bg-[#4D6BFE]/30 selection:text-white">
+      {/* Section 01 – Floating Pill Navbar */}
+      <header className="sticky top-4 z-50 px-4 md:px-8">
+        <nav className="max-w-6xl mx-auto rounded-full border border-[#383838] bg-[#202123]/90 backdrop-blur-xl px-4 md:px-6 h-16 flex items-center justify-between shadow-lg shadow-black/30">
+          <a href="#home" className="flex items-center gap-3 shrink-0">
+            <img src="/only_logo.png" alt="MediChain Logo" className="w-8 h-8 object-contain" />
+            <span className="font-display font-bold text-lg tracking-tight text-[#FFFFFF]">MediChain</span>
+          </a>
 
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-border/40">
-        <div className="absolute inset-0 -z-10">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[800px] bg-primary/10 rounded-full blur-[120px]" />
-          <div className="absolute top-1/3 -left-40 w-[400px] h-[400px] bg-secondary/15 rounded-full blur-[100px]" />
+          <div className="hidden lg:flex items-center gap-1 text-sm">
+            {navLinks.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={(e) => scrollToSection(e, item.href)}
+                className="px-3 py-1.5 rounded-full text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#26282B] transition-colors font-medium"
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Link
+              to="/manufacturer-login"
+              className="text-xs md:text-sm font-semibold px-4 md:px-5 py-2 rounded-full bg-[#4D6BFE] text-[#FFFFFF] hover:bg-[#7C91FF] transition-colors"
+            >
+              Portal Access
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              className="lg:hidden p-2 rounded-full border border-[#383838] bg-[#26282B] text-[#A1A1AA] hover:text-[#FFFFFF]"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          </div>
+        </nav>
+
+        {mobileMenuOpen && (
+          <div className="lg:hidden max-w-6xl mx-auto mt-2 rounded-2xl border border-[#383838] bg-[#202123]/95 backdrop-blur-xl p-4 flex flex-col gap-1 shadow-xl">
+            {navLinks.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={(e) => scrollToSection(e, item.href)}
+                className="px-4 py-2.5 rounded-xl text-sm font-medium text-[#A1A1AA] hover:text-[#FFFFFF] hover:bg-[#26282B] transition-colors"
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+        )}
+      </header>
+
+      {/* Section 02 – Centered Hero */}
+      <section id="home" className="scroll-mt-24 relative pt-20 pb-24 md:pt-28 md:pb-32 px-4 md:px-8 border-b border-[#383838]/60">
+        <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden">
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[640px] h-[360px] rounded-full bg-[#4D6BFE]/10 blur-[120px]" />
         </div>
-        <div className="max-w-7xl mx-auto px-4 md:px-8 pt-16 md:pt-28 pb-20">
-          <div className="flex flex-col lg:flex-row gap-16 items-center">
-            <div className="max-w-2xl text-center lg:text-left" data-aos="fade-up" data-aos-duration="800">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-[10px] font-bold uppercase tracking-wider mb-8">
-                <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                Next-Gen Blockchain Provenance System
+        <div className="max-w-4xl mx-auto text-center" data-aos="fade-up" data-aos-duration="700">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#383838] bg-[#202123] text-[#7C91FF] text-xs font-semibold tracking-wide mb-8">
+            <span className="w-2 h-2 rounded-full bg-[#4D6BFE]" />
+            Blockchain Pharmaceutical Platform
+          </div>
+          <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-bold tracking-tight leading-[1.1] text-[#FFFFFF] mb-6">
+            Medicine Safety.{" "}
+            <span className="bg-gradient-to-r from-[#4D6BFE] to-[#7C91FF] bg-clip-text text-transparent">
+              Powered by Blockchain.
+            </span>
+          </h1>
+          <p className="text-base md:text-lg text-[#A1A1AA] max-w-2xl mx-auto mb-10 leading-relaxed">
+            Transparency and traceability across the pharmaceutical supply chain.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <a
+              href="#verify"
+              onClick={(e) => scrollToSection(e, "#verify")}
+              className="px-7 py-3.5 rounded-xl bg-[#4D6BFE] text-[#FFFFFF] font-semibold hover:bg-[#7C91FF] transition-colors inline-flex items-center gap-2"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Verify Medicine
+            </a>
+            <a
+              href="#portals"
+              onClick={(e) => scrollToSection(e, "#portals")}
+              className="px-7 py-3.5 rounded-xl bg-[#26282B] border border-[#383838] text-[#FFFFFF] font-semibold hover:border-[#4D6BFE] transition-colors inline-flex items-center gap-2"
+            >
+              Explore Portals
+              <ArrowRight className="w-4 h-4 text-[#7C91FF]" />
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 03 – About MediChain */}
+      <section id="about" className="scroll-mt-24 py-20 md:py-24 px-4 md:px-8 bg-[#202123] border-b border-[#383838]/60">
+        <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+          <div data-aos="fade-up">
+            <div className="text-xs font-semibold uppercase tracking-widest text-[#7C91FF] mb-3">
+              About MediChain
+            </div>
+            <h2 className="font-display text-3xl md:text-4xl font-bold tracking-tight text-[#FFFFFF] mb-5">
+              Building Trust in Every Step of the Medicine Journey
+            </h2>
+            <p className="text-[#A1A1AA] leading-relaxed mb-8">
+              MediChain is a blockchain-enabled pharmaceutical supply chain platform designed to improve
+              transparency and traceability in medicine distribution. It connects manufacturers, distributors,
+              and pharmacies through a digital tracking system, recording important medicine-related activities
+              on the blockchain.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {["Medicine Traceability", "Blockchain Transparency", "Authenticity Verification"].map((point) => (
+                <div
+                  key={point}
+                  className="rounded-xl border border-[#383838] bg-[#26282B] px-4 py-3 flex items-center gap-2.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-[#4D6BFE] shrink-0" />
+                  <span className="text-xs font-semibold text-[#FFFFFF]">{point}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            data-aos="fade-left"
+            className="rounded-2xl border border-[#383838] bg-[#26282B] p-8 relative overflow-hidden"
+          >
+            <div className="grid grid-cols-2 gap-4">
+              <div className="rounded-xl border border-[#383838] bg-[#171717] p-5">
+                <Building2 className="w-6 h-6 text-[#4D6BFE] mb-3" />
+                <div className="text-sm font-semibold text-[#FFFFFF]">Manufacturers</div>
+                <div className="text-xs text-[#A1A1AA] mt-1">Batch registration &amp; dispatch</div>
               </div>
-              <h1 className="font-display text-5xl md:text-7xl font-black leading-[0.95] tracking-tighter mb-8">
-                Medicine safety,<br />
-                <span className="bg-gradient-to-r from-primary via-secondary to-primary bg-[length:200%_auto] animate-gradient-x bg-clip-text text-transparent">proven on-chain.</span>
-              </h1>
-              <p className="text-lg md:text-xl text-muted-foreground mb-10 leading-relaxed font-medium">
-                MediChain ensures every pill is authentic. We track orders from the lab to the distributor, 
-                and finally to your pharmacy with unhackable blockchain verification.
+              <div className="rounded-xl border border-[#383838] bg-[#171717] p-5">
+                <Truck className="w-6 h-6 text-[#7C91FF] mb-3" />
+                <div className="text-sm font-semibold text-[#FFFFFF]">Distributors</div>
+                <div className="text-xs text-[#A1A1AA] mt-1">Verified transit &amp; allocation</div>
+              </div>
+              <div className="rounded-xl border border-[#383838] bg-[#171717] p-5">
+                <Store className="w-6 h-6 text-[#4D6BFE] mb-3" />
+                <div className="text-sm font-semibold text-[#FFFFFF]">Pharmacies</div>
+                <div className="text-xs text-[#A1A1AA] mt-1">Controlled dispensing &amp; receipts</div>
+              </div>
+              <div className="rounded-xl border border-[#383838] bg-[#171717] p-5">
+                <QrCode className="w-6 h-6 text-[#7C91FF] mb-3" />
+                <div className="text-sm font-semibold text-[#FFFFFF]">Patients</div>
+                <div className="text-xs text-[#A1A1AA] mt-1">Public batch &amp; QR lookup</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 04 – Key Features */}
+      <section id="features" className="scroll-mt-24 py-20 md:py-24 px-4 md:px-8 border-b border-[#383838]/60">
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-14" data-aos="fade-up">
+            <div className="text-xs font-semibold uppercase tracking-widest text-[#7C91FF] mb-3">
+              Key Features
+            </div>
+            <h2 className="font-display text-3xl md:text-4xl font-bold tracking-tight text-[#FFFFFF]">
+              Powerful Features. Trusted Tracking.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {features.map((f, i) => (
+              <div
+                key={f.title}
+                data-aos="fade-up"
+                data-aos-delay={i * 80}
+                className="rounded-2xl border border-[#383838] bg-[#26282B] p-7 hover:border-[#4D6BFE]/60 transition-colors"
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#4D6BFE]/15 border border-[#4D6BFE]/30 flex items-center justify-center mb-5">
+                  <f.icon className="w-5 h-5 text-[#4D6BFE]" />
+                </div>
+                <h3 className="font-display text-lg font-bold text-[#FFFFFF] mb-2">{f.title}</h3>
+                <p className="text-sm text-[#A1A1AA] leading-relaxed">{f.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 05 – How It Works */}
+      <section id="how-it-works" className="scroll-mt-24 py-20 md:py-24 px-4 md:px-8 bg-[#202123] border-b border-[#383838]/60">
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-14" data-aos="fade-up">
+            <div className="text-xs font-semibold uppercase tracking-widest text-[#7C91FF] mb-3">
+              Supply Chain Lifecycle
+            </div>
+            <h2 className="font-display text-3xl md:text-4xl font-bold tracking-tight text-[#FFFFFF]">
+              How MediChain Works
+            </h2>
+          </div>
+
+          <div className="relative grid grid-cols-1 md:grid-cols-5 gap-6">
+            {workflowSteps.map((step, i) => (
+              <div
+                key={step.title}
+                data-aos="fade-up"
+                data-aos-delay={i * 70}
+                className="relative rounded-2xl border border-[#383838] bg-[#26282B] p-6 flex flex-col items-start md:items-center md:text-center"
+              >
+                <div className="flex items-center gap-3 md:flex-col md:gap-2 mb-3">
+                  <div className="w-10 h-10 rounded-full bg-[#4D6BFE]/15 border border-[#4D6BFE]/40 text-[#7C91FF] font-display font-bold text-sm flex items-center justify-center">
+                    {i + 1}
+                  </div>
+                  <step.icon className="w-5 h-5 text-[#4D6BFE]" />
+                </div>
+                <h3 className="font-display text-sm font-bold text-[#FFFFFF] mb-1.5">{step.title}</h3>
+                <p className="text-xs text-[#A1A1AA] leading-relaxed">{step.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 06 – Our Portals */}
+      <section id="portals" className="scroll-mt-24 py-20 md:py-24 px-4 md:px-8 border-b border-[#383838]/60">
+        <div className="max-w-6xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-14" data-aos="fade-up">
+            <div className="text-xs font-semibold uppercase tracking-widest text-[#7C91FF] mb-3">
+              Our Portals
+            </div>
+            <h2 className="font-display text-3xl md:text-4xl font-bold tracking-tight text-[#FFFFFF]">
+              One Platform. Connected Stakeholders.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {portals.map((p, i) => (
+              <Link
+                key={p.to}
+                to={p.to}
+                data-aos="fade-up"
+                data-aos-delay={i * 80}
+                className="group rounded-2xl border border-[#383838] bg-[#26282B] p-7 hover:border-[#4D6BFE] transition-colors flex flex-col justify-between"
+              >
+                <div>
+                  <div className="w-12 h-12 rounded-xl bg-[#4D6BFE]/15 border border-[#4D6BFE]/30 flex items-center justify-center mb-5">
+                    <p.icon className="w-6 h-6 text-[#4D6BFE]" />
+                  </div>
+                  <h3 className="font-display text-xl font-bold text-[#FFFFFF] mb-2">{p.title}</h3>
+                  <p className="text-sm text-[#A1A1AA] leading-relaxed mb-6">{p.desc}</p>
+                </div>
+                <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#7C91FF] group-hover:text-[#FFFFFF] transition-colors">
+                  Enter Portal
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 07 – Verify Medicine */}
+      <section id="verify" className="scroll-mt-24 py-20 md:py-24 px-4 md:px-8 bg-[#202123] border-b border-[#383838]/60">
+        <div className="max-w-2xl mx-auto" data-aos="fade-up">
+          <div className="rounded-2xl border border-[#383838] bg-[#26282B] p-6 sm:p-8 shadow-xl">
+            <div className="text-center mb-8">
+              <h2 className="font-display text-2xl md:text-3xl font-bold text-[#FFFFFF] mb-2">
+                Your Medicine. Your Confidence.
+              </h2>
+              <p className="text-sm text-[#A1A1AA]">
+                Verify available medicine batch information using your digital receipt QR code or Batch ID.
               </p>
-              <div className="flex flex-wrap justify-center lg:justify-start gap-4">
-                <a href="#verify" className="px-8 py-4 rounded-2xl bg-foreground text-background font-bold hover:opacity-90 transition-all flex items-center gap-2 shadow-2xl">
-                  <ShieldCheck className="w-5 h-5 text-primary" /> Verify Your Bill
-                </a>
-                <a href="#portals" className="px-8 py-4 rounded-2xl bg-card border border-border font-bold hover:border-primary/40 transition-all">
-                  Partner Portals
-                </a>
-              </div>
             </div>
 
-            {/* Public Verification Widget */}
-            <div id="verify" className="w-full max-w-md" data-aos="fade-left" data-aos-delay="200">
-              <div className="glass-card p-8 border-2 border-primary/20 shadow-[0_0_50px_rgba(109,40,217,0.15)] relative overflow-hidden group">
-                <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
-                  <QrCode className="w-32 h-32" />
+            <div className="space-y-5">
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="flex flex-col items-center justify-center p-8 rounded-xl border border-dashed border-[#4D6BFE]/50 bg-[#171717] hover:bg-[#171717]/80 hover:border-[#4D6BFE] cursor-pointer transition-colors"
+              >
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
+                  accept="image/*"
+                  className="hidden"
+                />
+                <div className="w-12 h-12 rounded-full bg-[#4D6BFE]/15 flex items-center justify-center mb-3">
+                  <Upload className="w-6 h-6 text-[#4D6BFE]" />
                 </div>
-                
-                <h2 className="font-display text-2xl font-bold mb-2">Patient Portal</h2>
-                <p className="text-sm text-muted-foreground mb-8">Scan your digital receipt to verify your medication.</p>
-                
-                <div className="space-y-4">
-                  {/* QR Upload */}
-                  <div 
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex flex-col items-center justify-center p-8 rounded-2xl border-2 border-dashed border-primary/30 bg-primary/5 hover:bg-primary/10 hover:border-primary cursor-pointer transition-all group"
-                  >
-                    <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept="image/*" className="hidden" />
-                    <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                      <Upload className="w-7 h-7 text-primary" />
-                    </div>
-                    <div className="font-bold text-sm">{isScanning ? "Scanning image..." : "Upload Bill QR Code"}</div>
-                    <div className="text-[10px] text-muted-foreground mt-1">Supports PNG, JPG, WebP</div>
-                  </div>
-
-                  <div className="flex items-center gap-4 py-2">
-                    <div className="h-px flex-1 bg-border" />
-                    <div className="text-[10px] font-bold uppercase text-muted-foreground">Or enter manual ID</div>
-                    <div className="h-px flex-1 bg-border" />
-                  </div>
-
-                  {/* Manual Entry */}
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                      <input 
-                        value={manualBatchId}
-                        onChange={e => setManualBatchId(e.target.value)}
-                        placeholder="e.g. B-PCM-002"
-                        className="w-full pl-9 pr-3 py-3 rounded-xl bg-muted/40 border-none text-sm font-mono focus:ring-2 ring-primary/20" 
-                      />
-                    </div>
-                    <button 
-                      onClick={() => manualBatchId && navigate(`/verify/${manualBatchId}`)}
-                      className="px-4 py-3 rounded-xl bg-primary text-primary-foreground font-bold hover:opacity-90 transition-all"
-                    >
-                      Verify
-                    </button>
-                  </div>
+                <div className="font-semibold text-sm text-[#FFFFFF]">
+                  {isScanning ? "Scanning image..." : "Upload Bill QR Code"}
                 </div>
+                <div className="text-xs text-[#A1A1AA] mt-1">Supports PNG, JPG, WebP</div>
+              </div>
+
+              <div className="flex items-center gap-4">
+                <div className="h-px flex-1 bg-[#383838]" />
+                <span className="text-xs font-medium uppercase tracking-wider text-[#A1A1AA]">
+                  Or enter Batch ID
+                </span>
+                <div className="h-px flex-1 bg-[#383838]" />
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A1A1AA]" />
+                  <input
+                    value={manualBatchId}
+                    onChange={(e) => setManualBatchId(e.target.value)}
+                    placeholder="e.g. BATCH_1796477251_1"
+                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#171717] border border-[#383838] text-sm font-mono text-[#FFFFFF] placeholder:text-[#A1A1AA]/60 focus:outline-none focus:border-[#4D6BFE]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => manualBatchId && navigate(`/verify/${manualBatchId}`)}
+                  className="px-6 py-3 rounded-xl bg-[#4D6BFE] text-[#FFFFFF] font-semibold hover:bg-[#7C91FF] transition-colors shrink-0"
+                >
+                  Verify
+                </button>
               </div>
             </div>
           </div>
-
-          {/* Live stats */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mt-24" data-aos="fade-up" data-aos-delay="400">
-            {stats.map(s => (
-              <div key={s.label} className="glass-card p-6 border-border/40 hover:border-primary/30 transition-colors">
-                <s.icon className="w-6 h-6 text-primary mb-3" />
-                <div className="text-3xl font-display font-black tracking-tight">{s.value}</div>
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-1">{s.label}</div>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
-      {/* Portals */}
-      <section id="portals" className="max-w-7xl mx-auto px-4 md:px-8 py-16">
-        <div className="text-center mb-10" data-aos="fade-up">
-          <div className="text-xs font-semibold uppercase tracking-widest text-primary mb-2">Three portals · One chain</div>
-          <h2 className="font-display text-3xl md:text-4xl font-bold">Choose your role</h2>
-        </div>
-        <div className="grid md:grid-cols-3 gap-5">
-          {portals.map((p, i) => (
-            <Link key={p.to} to={p.to} data-aos="fade-up" data-aos-delay={i * 100}
-              className={`group relative overflow-hidden glass-card p-6 hover:border-primary/40 transition-all hover:-translate-y-1`}>
-              <div className={`absolute -top-12 -right-12 w-32 h-32 rounded-full bg-gradient-to-br ${p.color} blur-2xl opacity-70 group-hover:opacity-100 transition-opacity`} />
-              <div className={`relative w-12 h-12 rounded-xl bg-gradient-to-br ${p.color} border ${p.border} flex items-center justify-center mb-4`}>
-                <p.icon className="w-6 h-6 text-primary" />
-              </div>
-              <h3 className="font-display text-xl font-bold">{p.title}</h3>
-              <p className="text-sm text-muted-foreground mt-1.5">{p.desc}</p>
-              <div className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary">
-                Enter portal <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* Features */}
-      <section id="features" className="max-w-7xl mx-auto px-4 md:px-8 py-16">
-        <div className="grid md:grid-cols-3 gap-5">
-          {[
-            { icon: ShieldCheck, title: "Immutable event log", desc: "Every batch registration, shipment, and sale is appended to a hash-linked chain." },
-            { icon: Stethoscope, title: "Prescription gating", desc: "High-efficiency drugs require doctor info and customer ID at request and at sale." },
-            { icon: Boxes, title: "FEFO allocation", desc: "Manufacturer ships from earliest-expiry batches automatically — zero waste." },
-          ].map((f, i) => (
-            <div key={f.title} className="glass-card p-6" data-aos="fade-up" data-aos-delay={i * 100}>
-              <f.icon className="w-8 h-8 text-primary mb-4" />
-              <h3 className="font-display text-lg font-bold">{f.title}</h3>
-              <p className="text-sm text-muted-foreground mt-2">{f.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Flow */}
-      <section id="flow" className="max-w-7xl mx-auto px-4 md:px-8 py-16">
-        <div className="text-center mb-10" data-aos="fade-up">
-          <h2 className="font-display text-3xl md:text-4xl font-bold">Order lifecycle</h2>
-          <p className="text-muted-foreground mt-2">Pending → Approved → Shipped → Received → Sold</p>
-        </div>
-        <div className="glass-card p-6 md:p-10">
-          <div className="grid md:grid-cols-5 gap-4">
-            {["Pharmacy requests", "Distributor reviews", "Manufacturer ships", "Distributor forwards", "Pharmacy sells"].map((step, i) => (
-              <div key={step} className="text-center" data-aos="fade-up" data-aos-delay={i * 80}>
-                <div className="mx-auto w-12 h-12 rounded-full bg-primary/15 border-2 border-primary/40 text-primary font-display text-lg font-bold flex items-center justify-center mb-3">
-                  {i + 1}
-                </div>
-                <div className="text-sm font-semibold">{step}</div>
-              </div>
-            ))}
+      {/* Section 08 – Footer */}
+      <footer className="bg-[#171717] py-8 px-4 md:px-8">
+        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-4 md:gap-12">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <img src="/only_logo.png" alt="MediChain Logo" className="w-7 h-7 object-contain" />
+            <span className="font-display font-bold text-base text-[#FFFFFF]">MediChain Technologies</span>
           </div>
-        </div>
-      </section>
 
-      <footer className="border-t border-border/60 mt-12">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-3 text-sm text-muted-foreground">
-          <div>© {new Date().getFullYear()} MediChain · Demo system with mock data</div>
-          <div className="flex gap-4">
-            <a href="#features" className="hover:text-foreground">Features</a>
-            <a href="#portals" className="hover:text-foreground">Portals</a>
-          </div>
-        </div>
-      </footer>
-      {/* Portals */}
-      <section id="portals" className="max-w-7xl mx-auto px-4 md:px-8 py-24">
-        <div className="text-center mb-16" data-aos="fade-up">
-          <div className="text-xs font-bold uppercase tracking-[0.3em] text-primary mb-3">Enterprise Ecosystem</div>
-          <h2 className="font-display text-4xl md:text-5xl font-black tracking-tight">Role-Based Access</h2>
-          <p className="text-muted-foreground mt-4 max-w-2xl mx-auto">Access specialized tools tailored for every stage of the pharmaceutical lifecycle.</p>
-        </div>
-        <div className="grid md:grid-cols-3 gap-8">
-          {portals.map((p, i) => (
-            <Link key={p.to} to={p.to} data-aos="fade-up" data-aos-delay={i * 100}
-              className="group relative overflow-hidden glass-card p-8 hover:border-primary/40 transition-all hover:-translate-y-2 shadow-xl hover:shadow-primary/5">
-              <div className={`absolute -top-12 -right-12 w-40 h-40 rounded-full bg-gradient-to-br ${p.color} blur-3xl opacity-0 group-hover:opacity-40 transition-opacity duration-500`} />
-              <div className={`relative w-14 h-14 rounded-2xl bg-gradient-to-br ${p.color} border ${p.border} flex items-center justify-center mb-6 group-hover:scale-110 transition-transform`}>
-                <p.icon className="w-7 h-7 text-primary" />
-              </div>
-              <h3 className="font-display text-2xl font-bold mb-3">{p.title}</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed mb-6">{p.desc}</p>
-              <div className="inline-flex items-center gap-2 text-sm font-bold text-primary group-hover:gap-3 transition-all">
-                Enter Portal <ArrowRight className="w-4 h-4" />
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* Features */}
-      <section id="features" className="bg-muted/30 py-24 border-y border-border/40">
-        <div className="max-w-7xl mx-auto px-4 md:px-8">
-          <div className="grid md:grid-cols-3 gap-8">
-            {[
-              { icon: ShieldCheck, title: "Immutable Provenance", desc: "Every batch movement is permanently etched into the blockchain, creating a tamper-proof audit trail for regulatory compliance." },
-              { icon: Stethoscope, title: "Prescription Integrity", desc: "Automated verification of doctor credentials and patient IDs ensures high-efficiency drugs only reach the right hands." },
-              { icon: Boxes, title: "FEFO Intelligent Shipping", desc: "Our proprietary algorithm automatically prioritizes batches with the earliest expiry dates, eliminating waste and maximizing safety." },
-            ].map((f, i) => (
-              <div key={f.title} className="p-8 rounded-3xl bg-background border border-border/40 hover:border-primary/20 transition-all group" data-aos="fade-up" data-aos-delay={i * 100}>
-                <div className="w-12 h-12 rounded-xl bg-primary/5 flex items-center justify-center mb-6 group-hover:bg-primary/10 transition-colors">
-                  <f.icon className="w-6 h-6 text-primary" />
-                </div>
-                <h3 className="font-display text-xl font-bold mb-3">{f.title}</h3>
-                <p className="text-sm text-muted-foreground leading-relaxed">{f.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Flow */}
-      <section id="flow" className="max-w-7xl mx-auto px-4 md:px-8 py-24">
-        <div className="text-center mb-16" data-aos="fade-up">
-          <h2 className="font-display text-4xl font-bold tracking-tight">The Trust Cycle</h2>
-          <p className="text-muted-foreground mt-4 italic">Request → Approve → Ship → Receive → Verify</p>
-        </div>
-        <div className="glass-card p-8 md:p-16 border-primary/10 relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-secondary/5" />
-          <div className="relative grid grid-cols-2 md:grid-cols-5 gap-8">
-            {["Pharmacy requests", "Distributor reviews", "Manufacturer ships", "Distributor forwards", "Pharmacy sells"].map((step, i) => (
-              <div key={step} className="text-center group" data-aos="zoom-in" data-aos-delay={i * 100}>
-                <div className="mx-auto w-14 h-14 rounded-2xl bg-background border-2 border-primary/20 text-primary font-display text-xl font-black flex items-center justify-center mb-4 group-hover:border-primary group-hover:scale-110 transition-all shadow-lg">
-                  {i + 1}
-                </div>
-                <div className="text-xs font-bold uppercase tracking-wide text-foreground">{step}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <footer className="border-t border-border/60 bg-muted/20">
-        <div className="max-w-7xl mx-auto px-4 md:px-8 py-12 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-3">
-            <img src="/only_logo.png" alt="Logo" className="w-8 h-8 opacity-60" />
-            <div className="text-sm font-bold text-muted-foreground tracking-tight">© {new Date().getFullYear()} MediChain Technologies</div>
-          </div>
-          <div className="flex gap-8 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-            <a href="#features" className="hover:text-primary transition-colors">Safety</a>
-            <a href="#portals" className="hover:text-primary transition-colors">Partners</a>
-            <a href="#verify" className="hover:text-primary transition-colors">Verify</a>
-          </div>
+          <p className="text-xs text-[#A1A1AA] leading-relaxed md:text-right max-w-md">
+              © 2026 MediChain Technologies. All rights reserved.          
+          </p>
         </div>
       </footer>
     </div>

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import Modal from "@/components/Modal";
 import StatCard from "@/components/StatCard";
@@ -11,8 +11,14 @@ import toast from "react-hot-toast";
 
 export default function Customers() {
   const { user } = useAuth();
-  const { customers, getDrug, upsertCustomer, deleteCustomer } = useSupplyChain();
-  const mine = useMemo(() => customers.filter(c => c.pharmacyId === user.id), [customers, user.id]);
+  const { customers, getDrug, loadCustomers, upsertCustomer, deleteCustomer } = useSupplyChain();
+  const mine = useMemo(() => customers, [customers]);
+
+  useEffect(() => {
+    loadCustomers().catch((err) => {
+      toast.error(err?.message || "Failed to load customers");
+    });
+  }, [loadCustomers]);
   const [editing, setEditing] = useState(null);
   const [view, setView] = useState(null);
   const empty = { id: "", name: "", age: "", contact: "", walletAddress: "", physicalAddress: "", pharmacyId: user.id };
@@ -27,7 +33,7 @@ export default function Customers() {
 
   const stats = useMemo(() => {
     const totalCustomers = mine.length;
-    const totalPurchases = mine.reduce((sum, c) => sum + c.purchaseHistory.length, 0);
+    const totalPurchases = mine.reduce((sum, c) => sum + (c.purchaseCount ?? c.purchaseHistory.length), 0);
     const avgPurchases = totalCustomers > 0 ? (totalPurchases / totalCustomers).toFixed(1) : 0;
     const highEffSales = mine.reduce((sum, c) => 
       sum + c.purchaseHistory.filter(p => getDrug(p.drugId)?.efficiency === "high").length, 0
@@ -35,12 +41,16 @@ export default function Customers() {
     return { totalCustomers, totalPurchases, avgPurchases, highEffSales };
   }, [mine, getDrug]);
 
-  const save = (e) => {
+  const save = async (e) => {
     e.preventDefault();
     if (!editing.name || !editing.contact) return toast.error("Name & Contact required");
-    upsertCustomer({ ...editing, age: Number(editing.age) || 0 });
-    toast.success("Customer saved");
-    setEditing(null);
+    try {
+      await upsertCustomer({ ...editing, age: Number(editing.age) || 0 });
+      toast.success("Customer saved");
+      setEditing(null);
+    } catch (err) {
+      toast.error(err?.message || "Failed to save customer");
+    }
   };
 
   return (
@@ -72,9 +82,9 @@ export default function Customers() {
       </div>
 
       <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="overflow-x-auto">
+        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
           <table className="w-full text-sm text-left">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+            <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th className="px-4 py-4 font-semibold">Customer Name</th>
                 <th className="px-4 py-4 font-semibold">Contact</th>
@@ -98,13 +108,13 @@ export default function Customers() {
                   <td className="px-4 py-4 text-muted-foreground">{c.contact}</td>
                   <td className="px-4 py-4">{c.age || "—"}</td>
                   <td className="px-4 py-4">
-                    <span className="font-semibold text-primary">{c.purchaseHistory.length}</span>
+                    <span className="font-semibold text-primary">{c.purchaseCount ?? c.purchaseHistory.length}</span>
                   </td>
                   <td className="px-4 py-4 text-right">
                     <div className="flex items-center justify-end gap-1">
                       <button onClick={() => setView(c)} className="p-2 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors" title="Purchase History"><Eye className="w-4 h-4" /></button>
                       <button onClick={() => setEditing(c)} className="p-2 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors" title="Edit"><Pencil className="w-4 h-4" /></button>
-                      <button onClick={() => { if (confirm(`Delete ${c.name}?`)) { deleteCustomer(c.id); toast.success("Deleted"); } }} className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors" title="Delete"><Trash2 className="w-4 h-4" /></button>
+                      <button onClick={async () => { if (confirm(`Delete ${c.name}?`)) { try { await deleteCustomer(c.id); toast.success("Deleted"); } catch (err) { toast.error(err?.message || "Failed to delete customer"); } } }} className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors" title="Delete"><Trash2 className="w-4 h-4" /></button>
                     </div>
                   </td>
                 </tr>

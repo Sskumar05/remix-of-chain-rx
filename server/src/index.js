@@ -1,13 +1,16 @@
 import { config } from "./config/env.js";
 import { createSqliteDb } from "./db/sqlite.js";
+import * as pgAdapter from "./db/postgres.js";
 import { createBlockchainService } from "./services/blockchainService.js";
+import { createBlockchainSyncService } from "./services/blockchainSyncService.js";
 import { createApp } from "./app.js";
 
 const dbAdapter = createSqliteDb(config.sqlitePath);
 dbAdapter.initSchema();
 
 const blockchain = createBlockchainService();
-const app = createApp({ dbAdapter, blockchain });
+const syncService = createBlockchainSyncService({ dbAdapter, pgAdapter, blockchain });
+const app = createApp({ dbAdapter, pgAdapter, blockchain });
 
 console.log("[DIAG A] before listen:", {
   pid: process.pid,
@@ -18,6 +21,7 @@ console.log("[DIAG A] before listen:", {
 
 const server = app.listen(config.port, () => {
   console.log(`MediChain Customer Identity API (SQLite) listening on port ${config.port}`);
+  syncService.startBlockchainSync();
   console.log("[DIAG B] inside listen callback:", {
     pid: process.pid,
     listening: server.listening,
@@ -43,9 +47,11 @@ server.on("error", (err) => console.error("[DIAG C] server event: error", err));
 process.on("beforeExit", (code) => console.log("[DIAG C] process event: beforeExit", code));
 process.on("exit", (code) => console.log("[DIAG C] process event: exit", code));
 
-function shutdown() {
-  server.close(() => {
+async function shutdown() {
+  await syncService.stopBlockchainSync();
+  server.close(async () => {
     dbAdapter.close();
+    await pgAdapter.closePool();
     process.exit(0);
   });
 }

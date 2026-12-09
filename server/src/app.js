@@ -3,7 +3,7 @@ import cors from "cors";
 import { config } from "./config/env.js";
 import { createApiRouter } from "./routes/api.js";
 
-export function createApp({ dbAdapter, blockchain }) {
+export function createApp({ dbAdapter, pgAdapter = null, blockchain }) {
   const app = express();
   const allowedOrigins = Array.isArray(config.corsOrigins)
     ? config.corsOrigins
@@ -22,7 +22,7 @@ export function createApp({ dbAdapter, blockchain }) {
   app.use(express.json({ limit: "64kb" }));
 
   app.get("/health", (_req, res) => res.json({ ok: true }));
-  app.use("/api", createApiRouter({ dbAdapter, blockchain }));
+  app.use("/api", createApiRouter({ dbAdapter, pgAdapter, blockchain }));
 
   app.use((_err, _req, res, _next) => {
     res.status(500).json({ error: "Internal server error." });
