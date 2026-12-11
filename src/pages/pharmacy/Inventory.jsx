@@ -119,7 +119,7 @@ export default function PharmacyInventory() {
 
   return (
     <DashboardLayout title="Inventory" items={pharmacyNav} accent="Pharmacy">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6" data-aos="fade-down">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 shrink-0" data-aos="fade-down">
         <StatCard icon={Boxes} label="Active Batches" value={stats.totalBatches} accent="primary" />
         <StatCard icon={Activity} label="Total Stock" value={stats.totalUnits} accent="secondary" />
         <StatCard icon={Truck} label="Incoming" value={incomingShipments.length} accent="success" />
@@ -138,7 +138,7 @@ export default function PharmacyInventory() {
       </div>
 
       {incomingShipments.length > 0 && (
-        <div className="glass-card p-4 mb-5 border-primary/30" data-aos="fade-up">
+        <div className="glass-card p-4 mb-5 border-primary/30 shrink-0" data-aos="fade-up">
           <div className="text-xs font-semibold uppercase tracking-wider text-primary mb-2">Incoming shipments awaiting receipt</div>
           <div className="space-y-2">
             {incomingShipments.map(o => (
@@ -158,8 +158,8 @@ export default function PharmacyInventory() {
         </div>
       )}
 
-      <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
+      <div className="glass-card overflow-hidden md:flex-1 md:min-h-0 md:flex md:flex-col" data-aos="fade-up">
+        <div className="flex-1 min-h-0 min-w-0 overflow-x-auto overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>

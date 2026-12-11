@@ -120,7 +120,7 @@ export default function ManufacturerDashboard() {
   return (
     <DashboardLayout title="Dashboard" items={navItems} accent="Manufacturer">
       <div
-        className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8"
+        className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8 shrink-0"
         data-aos="fade-up"
       >
         <StatCard
@@ -149,7 +149,7 @@ export default function ManufacturerDashboard() {
         />
       </div>
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 shrink-0">
         <div>
           <h2 className="font-display text-xl font-bold">Inventory</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -176,8 +176,8 @@ export default function ManufacturerDashboard() {
         </div>
       </div>
 
-      <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
+      <div className="glass-card overflow-hidden md:flex-1 md:min-h-0 md:flex md:flex-col" data-aos="fade-up">
+        <div className="flex-1 min-h-0 min-w-0 overflow-x-auto overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>

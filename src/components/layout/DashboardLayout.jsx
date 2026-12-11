@@ -28,10 +28,15 @@ export default function DashboardLayout({ title, items = [], children, accent = 
     navigate("/");
   };
 
+  const isTableOnlyScroll =
+    accent === "Manufacturer" ||
+    accent === "Distributor" ||
+    accent === "Pharmacy";
+
   return (
-    <div className="min-h-screen flex bg-background">
+    <div className={`${isTableOnlyScroll ? "md:h-screen md:overflow-hidden" : ""} min-h-screen flex bg-background`}>
       {/* Sidebar */}
-      <aside className="hidden md:flex flex-col w-64 bg-sidebar border-r border-sidebar-border">
+      <aside className={`hidden md:flex flex-col w-64 bg-sidebar border-r border-sidebar-border shrink-0 ${accent === "Manufacturer" || isTableOnlyScroll ? "md:sticky md:top-0 md:h-screen" : ""}`}>
         <div className="px-5 py-4 border-b border-sidebar-border flex items-center gap-3">
           <img src="/only_logo.png" alt="Logo" className="w-10 h-10 object-contain" />
           <div>
@@ -120,14 +125,14 @@ export default function DashboardLayout({ title, items = [], children, accent = 
       </div>
 
       {/* Main */}
-      <main className="flex-1 min-w-0 pt-28 md:pt-0">
-        <header className="hidden md:flex items-center justify-between px-8 py-6 border-b border-border">
+      <main className={`flex-1 min-w-0 pt-28 md:pt-0 ${isTableOnlyScroll ? "md:flex md:flex-col md:h-screen md:overflow-hidden" : ""}`}>
+        <header className="hidden md:flex items-center justify-between px-8 py-6 border-b border-border shrink-0">
           <div>
             <h1 className="font-display text-2xl font-bold">{title}</h1>
             <p className="text-sm text-muted-foreground mt-0.5">Welcome back, {displayName}</p>
           </div>
         </header>
-        <div className="p-4 md:p-8 max-w-[1400px]">
+        <div className={`p-4 md:p-8 max-w-[1400px] ${isTableOnlyScroll ? "md:flex-1 md:min-h-0 md:flex md:flex-col md:overflow-hidden" : ""}`}>
           <div className="md:hidden mb-4">
             <h1 className="font-display text-xl font-bold">{title}</h1>
           </div>

@@ -81,13 +81,13 @@ export default function Customers() {
         </button>
       </div>
 
-      <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
+      <div className="glass-card overflow-hidden md:flex-1 md:min-h-0 md:flex md:flex-col" data-aos="fade-up">
+        <div className="flex-1 min-h-0 min-w-0 overflow-x-auto overflow-y-auto">
           <table className="w-full text-sm text-left">
             <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th className="px-4 py-4 font-semibold">Customer Name</th>
-                <th className="px-4 py-4 font-semibold">Contact</th>
+                <th className="px-4 py-4 font-semibold">Wallet Address</th>
                 <th className="px-4 py-4 font-semibold">Age</th>
                 <th className="px-4 py-4 font-semibold">Purchases</th>
                 <th className="px-4 py-4 text-right font-semibold">Actions</th>
@@ -112,7 +112,7 @@ export default function Customers() {
                   </td>
                   <td className="px-4 py-4 text-right">
                     <div className="flex items-center justify-end gap-1">
-                      <button onClick={() => setView(c)} className="p-2 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors" title="Purchase History"><Eye className="w-4 h-4" /></button>
+                      <button onClick={() => setView(c)} className="hidden p-2 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors" title="Purchase History"><Eye className="w-4 h-4" /></button>
                       <button onClick={() => setEditing(c)} className="p-2 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors" title="Edit"><Pencil className="w-4 h-4" /></button>
                       <button onClick={async () => { if (confirm(`Delete ${c.name}?`)) { try { await deleteCustomer(c.id); toast.success("Deleted"); } catch (err) { toast.error(err?.message || "Failed to delete customer"); } } }} className="p-2 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors" title="Delete"><Trash2 className="w-4 h-4" /></button>
                     </div>

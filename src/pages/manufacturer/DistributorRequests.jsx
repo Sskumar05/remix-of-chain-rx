@@ -133,15 +133,18 @@ export default function DistributorRequests() {
 
       {/* Toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div className="flex flex-wrap gap-1 bg-muted/30 p-1 rounded-lg w-fit">
+        <select
+          aria-label="Filter requests by status"
+          value={tab}
+          onChange={e => setTab(e.target.value)}
+          className="px-3 py-2 rounded-lg bg-background border border-input text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all w-fit"
+        >
           {tabs.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors
-                ${tab === t.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
-              {t.label} <span className="ml-1 opacity-60">({t.count})</span>
-            </button>
+            <option key={t.id} value={t.id}>
+              {t.label} ({t.count})
+            </option>
           ))}
-        </div>
+        </select>
         <div className="relative max-w-sm w-full">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -153,8 +156,8 @@ export default function DistributorRequests() {
       </div>
 
       {/* Table */}
-      <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
+      <div className="glass-card overflow-hidden md:flex-1 md:min-h-0 md:flex md:flex-col" data-aos="fade-up">
+        <div className="flex-1 min-h-0 min-w-0 overflow-x-auto overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>

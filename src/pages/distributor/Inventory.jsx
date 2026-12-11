@@ -31,7 +31,7 @@ export default function DistributorInventory() {
     <DashboardLayout title="Inventory" items={distributorNav} accent="Distributor">
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6" data-aos="fade-down">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 shrink-0" data-aos="fade-down">
         <StatCard icon={Boxes}    label="Active Batches" value={stats.totalBatches} accent="primary" />
         <StatCard icon={Activity} label="Total Stock"    value={stats.totalUnits}   accent="secondary" />
       </div>
@@ -49,8 +49,8 @@ export default function DistributorInventory() {
       </div>
 
       {/* Stock Table */}
-      <div className="glass-card overflow-hidden" data-aos="fade-up">
-        <div className="min-h-0 min-w-0 overflow-x-auto overflow-y-auto max-h-[380px]">
+      <div className="glass-card overflow-hidden md:flex-1 md:min-h-0 md:flex md:flex-col" data-aos="fade-up">
+        <div className="flex-1 min-h-0 min-w-0 overflow-x-auto overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 bg-card bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
