@@ -825,7 +825,7 @@ export function SupplyChainProvider({ children }) {
     if (role !== 3) {
       throw new Error("Only a registered Pharmacy wallet can manage customers.");
     }
-    const apiBase = import.meta.env.VITE_API_URL || "http://localhost:4000";
+    const apiBase = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:4000`;
     let token =
       backendTokenRef.current.address?.toLowerCase() === account.toLowerCase()
         ? backendTokenRef.current.token
@@ -873,7 +873,8 @@ export function SupplyChainProvider({ children }) {
       walletAddress: c.customer_wallet,
       publicConsent: Boolean(c.public_consent),
       pharmacyId: c.pharmacy_address,
-      contact: c.customer_wallet,
+      contact: c.contact ?? "",
+      physicalAddress: c.physical_address ?? "",
       purchaseCount: Number(c.purchase_count ?? 0),
       purchaseHistory: [],
     }));
@@ -898,6 +899,8 @@ export function SupplyChainProvider({ children }) {
         customerWallet: cust.walletAddress || "",
         publicConsent: Boolean(cust.publicConsent),
         age: cust.age === "" || cust.age === undefined || cust.age === null ? null : Number(cust.age),
+        contact: cust.contact ?? "",
+        physicalAddress: cust.physicalAddress ?? "",
       }),
     });
     if (res.status === 401) {
@@ -914,7 +917,8 @@ export function SupplyChainProvider({ children }) {
       walletAddress: data.customer.customer_wallet,
       publicConsent: Boolean(data.customer.public_consent),
       pharmacyId: data.customer.pharmacy_address,
-      contact: data.customer.customer_wallet,
+      contact: data.customer.contact ?? "",
+      physicalAddress: data.customer.physical_address ?? "",
       purchaseCount: Number(data.customer.purchase_count ?? 0),
       purchaseHistory: cust.purchaseHistory || [],
     };
@@ -958,7 +962,7 @@ export function SupplyChainProvider({ children }) {
       return { ok: false, error: "Customer display name is required." };
     }
 
-    const apiBase = import.meta.env.VITE_API_URL || "http://localhost:4000";
+    const apiBase = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:4000`;
     try {
       const network = await provider.getNetwork();
       const expectedChainId = BigInt(import.meta.env.VITE_NETWORK_ID || "1337");

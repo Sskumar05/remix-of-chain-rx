@@ -24,6 +24,19 @@ export default function RequestMedicine() {
   const [statusFilter, setStatusFilter]     = useState("All");
   const [isModalOpen, setIsModalOpen]       = useState(false);
   const [submitting, setSubmitting]         = useState(false);
+  const normalizeRequest = (r) => {
+    if (!r) return null;
+    return {
+      ...r,
+      requestId: r.requestId ?? r.request_id,
+      drugName: r.drugName ?? r.drug_name ?? "",
+      quantity: r.quantity ?? "",
+      status: r.status ?? 0,
+      preferredBatchId: r.preferredBatchId ?? r.preferred_batch_id ?? "",
+      timestamp: r.timestamp ?? r.timestamp_chain ?? null,
+    };
+  };
+
   const [viewRequest, setViewRequest]       = useState(null);
   const [verifyResult, setVerifyResult]     = useState(null);
   const [verifying, setVerifying]           = useState(false);
@@ -211,7 +224,7 @@ export default function RequestMedicine() {
                       <div className="flex items-center justify-end gap-1">
                         {/* Track / View details */}
                         <button
-                          onClick={() => setViewRequest(r)}
+                          onClick={() => setViewRequest(normalizeRequest(r))}
                           title="Track Order"
                           className="p-2 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
                         >
@@ -339,7 +352,7 @@ export default function RequestMedicine() {
                 { label: "Quantity",         value: viewRequest.quantity },
                 { label: "Status",           value: STATUS_MAP[viewRequest.status] || "Pending" },
                 { label: "Preferred Batch",  value: viewRequest.preferredBatchId || "None" },
-                { label: "Submitted",        value: formatDate(viewRequest.timestamp * 1000) },
+                { label: "Submitted",        value: viewRequest.timestamp != null ? formatDate(Number(viewRequest.timestamp) * 1000) : "—" },
               ].map(({ label, value }) => (
                 <div key={label} className="p-3 rounded-xl bg-muted/30 border border-border">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">{label}</div>

@@ -1489,6 +1489,16 @@ describe("Phase 5D: Customer CRUD Persistence", () => {
     } catch {
       // already exists
     }
+    try {
+      dbAdapter.db.exec("ALTER TABLE pharmacy_customers ADD COLUMN contact TEXT");
+    } catch {
+      // already exists
+    }
+    try {
+      dbAdapter.db.exec("ALTER TABLE pharmacy_customers ADD COLUMN physical_address TEXT");
+    } catch {
+      // already exists
+    }
 
     const pharm1 = "0x0000000000000000000000000000000000000011";
     const pharm2 = "0x0000000000000000000000000000000000000022";
@@ -1508,11 +1518,13 @@ describe("Phase 5D: Customer CRUD Persistence", () => {
 
     const c1 = await invoke(ctrl.create, {
       user: pharm1,
-      body: { displayName: "Alice", customerWallet: custWallet, publicConsent: true, age: 29 },
+      body: { displayName: "Alice", customerWallet: custWallet, publicConsent: true, age: 29, contact: "9876543210", physicalAddress: "12 MG Road" },
     });
     expect(c1.status).toBe(201);
     expect(c1.body.customer.display_name).toBe("Alice");
     expect(c1.body.customer.age).toBe(29);
+    expect(c1.body.customer.contact).toBe("9876543210");
+    expect(c1.body.customer.physical_address).toBe("12 MG Road");
     expect(c1.body.customer.purchase_count).toBe(0);
 
     // Insert 1 sale_mapping for Alice and verify purchase_count = 1
